@@ -1,5 +1,18 @@
-const CACHE_NAME = 'neon-vanguard-v1';
-const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'neon-vanguard-v2';
+const ASSETS = [
+  './',
+  './index.html',
+  './css/styles.css',
+  './js/audio.js',
+  './js/ships.js',
+  './js/perks.js',
+  './js/sprites.js',
+  './js/enemies.js',
+  './js/engine.js',
+  './js/ui.js',
+  './manifest.json',
+  './icon.svg'
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -18,7 +31,22 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Network-first so v2 updates arrive immediately online, with instant cache fallback offline
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );
 });
