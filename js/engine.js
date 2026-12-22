@@ -1,37 +1,74 @@
 /**
- * Neon Vanguard v2 — Core Game Engine & High-Performance Mobile Renderer
+ * Neon Vanguard v3 — Infinite Open-World Core Game Engine & 120+ FPS Renderer
  *
- * Key architecture highlights:
- * - ZERO ctx.shadowBlur anywhere in the runtime render loop (uses pre-baked HiDPI
- *   offscreen stamps from sprites.js + layered translucent vector strokes).
- * - Calm deep obsidian-indigo space (#04060f -> #0a0e22) with muted slate-blue stars
- *   (opacity 0.12-0.28), subtle cached nebula backdrop, and ultra-faint grid (0.045)
- *   so bold dark-backed collectibles & projectiles pop instantly.
- * - Spatial Hash Grid (cellSize = 120) with zero-allocation bucket reuse for O(1)
- *   neighbor queries (enemy separation, bullet hits, splash, drones, mines, lasers,
- *   black holes, and nearest-enemy targeting).
- * - Smart DPR capping & dynamic quality governor ('high' | 'auto' | 'performance').
- * - Swap-and-pop removal & tight entity caps for zero GC stutter on mobile GPUs.
- * - Throttled HUD updates (~12Hz + immediate on critical state changes).
+ * Key v3 architecture highlights:
+ * - Uncapped native refresh rate (60/90/120/144Hz+) via raw requestAnimationFrame.
+ * - Zero canvas blur filters anywhere in the runtime render loop.
+ * - True Infinite Open World (-Infinity to +Infinity) with deterministic procedural
+ *   1600px Sectors, 5 Cosmic Biomes, deep-parallax shaded planets & ringed moons,
+ *   drifting space wrecks, Supply Vault capture POIs, Destructible Asteroids,
+ *   off-screen edge indicators, deep-space distance bonus, and smart enemy repositioning.
+ * - Realistic-leaning multi-stage explosions (thermal flash, fireball puffs, dark smoke,
+ *   tumbling metallic debris, ember sparks, shockwaves) + muzzle flash & low-HP ship smoke.
+ * - Enemy Swarm Fusion (1.4s crackling tether merge -> Fused Super-Ship), AI-Evolved
+ *   Enemy Species every 2 waves, dynamic AI Perk Procs, Anti-Camping Orbital Strikes,
+ *   Auto-Pick Perks mode, and Pause-Menu Self-Destruct & Bank Credits sequence.
  */
 
 import { drawShipDetailed } from './ships.js';
-import { TACTICAL_PICKUPS, rollPerkChoices } from './perks.js';
+import { TACTICAL_PICKUPS, rollPerkChoices, pickRecommendedPerk } from './perks.js';
 import {
   createEnemy,
   pickWaveEnemyType,
   createBoss,
+  createFusedEnemy,
+  createAiEvolvedEnemy,
   updateEnemyBehavior,
   drawEnemy
 } from './enemies.js';
+import { generateAiEnemyBlueprint } from './ai-generator.js';
 import { SFX } from './audio.js';
 import { createSpriteBank } from './sprites.js';
 
-const WORLD_SIZE = 3200;
-const HALF_WORLD = WORLD_SIZE * 0.5;
+const SECTOR_SIZE = 1600;
 const GRID_CELL_SIZE = 120;
 const INV_CELL_SIZE = 1 / GRID_CELL_SIZE;
 const HUD_INTERVAL = 1 / 12; // ~12 Hz steady HUD updates
+const ENEMY_REPOSITION_DIST = 1350;
+const ENEMY_REPOSITION_DIST_SQ = ENEMY_REPOSITION_DIST * ENEMY_REPOSITION_DIST;
+
+const COSMIC_BIOMES = [
+  {
+    name: 'Obsidian Void',
+    bg: ['#0a0e22', '#060916', '#04060f'],
+    accent: '#38bdf8',
+    grid: 'rgba(125, 160, 215, 0.042)'
+  },
+  {
+    name: 'Crimson Nebula Drift',
+    bg: ['#180a16', '#0e0611', '#06030a'],
+    accent: '#fb7185',
+    grid: 'rgba(244, 114, 182, 0.042)'
+  },
+  {
+    name: 'Emerald Ion Belt',
+    bg: ['#07181d', '#050f15', '#03080e'],
+    accent: '#34d399',
+    grid: 'rgba(52, 211, 153, 0.042)'
+  },
+  {
+    name: 'Amber Asteroid Field',
+    bg: ['#171009', '#0d090a', '#060508'],
+    accent: '#fbbf24',
+    grid: 'rgba(251, 191, 36, 0.04)'
+  },
+  {
+    name: 'Violet Singularity Rift',
+    bg: ['#140a24', '#0b0618', '#05030d'],
+    accent: '#c084fc',
+    grid: 'rgba(192, 132, 252, 0.044)'
+  }
+];
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -41,6 +78,37 @@ function swapPop(arr, idx) {
   const last = arr.length - 1;
   if (idx !== last) arr[idx] = arr[last];
   arr.pop();
+}
+
+/**
+ * Fast deterministic 2D integer hash returning [0, 1).
+ * Works cleanly across infinite negative and positive coordinates with zero memory cost.
+ */
+function hash2D(ix, iy, salt = 0) {
+  let h = (
+    Math.imul(ix | 0, 374761393) +
+    Math.imul(iy | 0, 668265263) +
+    Math.imul(salt | 0, 1442695041)
+  ) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function getSectorCoords(x, y) {
+  return {
+    sx: Math.floor((x + SECTOR_SIZE * 0.5) / SECTOR_SIZE),
+    sy: Math.floor((y + SECTOR_SIZE * 0.5) / SECTOR_SIZE)
+  };
+}
+
+function getSectorBiomeIndex(sx, sy) {
+  if (sx === 0 && sy === 0) return 0;
+  return Math.floor(hash2D(sx, sy, 17) * COSMIC_BIOMES.length) % COSMIC_BIOMES.length;
+}
+
+function computeDistBonus(x, y) {
+  const dist = Math.hypot(x, y);
+  return clamp(1 + (dist / 7500) * 1.2, 1.0, 2.2);
 }
 
 /**
@@ -66,22 +134,26 @@ function distPointToSegmentSq(px, py, x1, y1, x2, y2) {
 }
 
 /**
- * Reusable Spatial Hash Grid (cellSize = 120) with zero per-frame array allocations.
+ * Infinite-Coordinate Fixed-Memory Spatial Hash Grid (2048 pre-allocated buckets).
+ * Zero Map growth and zero GC allocations even at x = ±10,000,000!
  */
 function createSpatialHash() {
-  const buckets = new Map();
-  const activeBuckets = [];
+  const TABLE_SIZE = 2048;
+  const MASK = TABLE_SIZE - 1;
+  const buckets = new Array(TABLE_SIZE);
+  for (let i = 0; i < TABLE_SIZE; i++) buckets[i] = [];
+  const activeIndices = [];
   let queryStamp = 0;
 
-  function cellKey(cx, cy) {
-    return ((cx + 512) << 11) | (cy + 512);
+  function bucketIdx(cx, cy) {
+    return ((Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) & MASK);
   }
 
   function clear() {
-    for (let i = 0; i < activeBuckets.length; i++) {
-      activeBuckets[i].length = 0;
+    for (let i = 0; i < activeIndices.length; i++) {
+      buckets[activeIndices[i]].length = 0;
     }
-    activeBuckets.length = 0;
+    activeIndices.length = 0;
   }
 
   function insert(en) {
@@ -93,13 +165,9 @@ function createSpatialHash() {
 
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
-        const key = cellKey(cx, cy);
-        let list = buckets.get(key);
-        if (!list) {
-          list = [];
-          buckets.set(key, list);
-        }
-        if (list.length === 0) activeBuckets.push(list);
+        const idx = bucketIdx(cx, cy);
+        const list = buckets[idx];
+        if (list.length === 0) activeIndices.push(idx);
         list.push(en);
       }
     }
@@ -116,8 +184,8 @@ function createSpatialHash() {
 
     for (let cx = minCx; cx <= maxCx; cx++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
-        const list = buckets.get(cellKey(cx, cy));
-        if (!list || list.length === 0) continue;
+        const list = buckets[bucketIdx(cx, cy)];
+        if (list.length === 0) continue;
         for (let i = 0; i < list.length; i++) {
           const en = list[i];
           if (en._qStamp !== stamp && en.hp > 0) {
@@ -152,8 +220,8 @@ function createSpatialHash() {
       for (let cx = minX; cx <= maxX; cx++) {
         for (let cy = minY; cy <= maxY; cy++) {
           if (ring > 0 && cx !== minX && cx !== maxX && cy !== minY && cy !== maxY) continue;
-          const list = buckets.get(cellKey(cx, cy));
-          if (!list || list.length === 0) continue;
+          const list = buckets[bucketIdx(cx, cy)];
+          if (list.length === 0) continue;
           for (let i = 0; i < list.length; i++) {
             const en = list[i];
             if (en._qStamp === stamp || en.hp <= 0) continue;
@@ -177,22 +245,37 @@ function createSpatialHash() {
 }
 
 /**
- * Creates calm, low-contrast muted background stars in slate-blue / cool-gray
- * (opacity 0.12 - 0.28, NO bright cyan/magenta star dots!).
+ * Calm, low-contrast muted background stars in slate-blue / cool-gray.
  */
-function createStarfield(count = 72) {
+function createStarfield(count = 78) {
   const palette = ['#475569', '#64748b', '#526380', '#7c8ea8', '#3e4e68'];
   const list = [];
   for (let i = 0; i < count; i++) {
     list.push({
       x: Math.random() * 2400,
       y: Math.random() * 2400,
-      size: 1 + Math.random() * 0.9,
-      parallax: 0.08 + Math.random() * 0.16,
-      baseAlpha: 0.12 + Math.random() * 0.12, // max with twinkle <= 0.28
+      size: 1 + Math.random() * 0.95,
+      parallax: 0.08 + Math.random() * 0.18,
+      baseAlpha: 0.12 + Math.random() * 0.12,
       twinklePhase: Math.random() * Math.PI * 2,
       twinkleSpeed: 0.7 + Math.random() * 0.9,
       color: palette[i % palette.length]
+    });
+  }
+  return list;
+}
+
+/**
+ * Subtle directional space-dust motes that streak gently when flying fast or dashing.
+ */
+function createSpaceDust(count = 26) {
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    list.push({
+      x: Math.random() * 1800,
+      y: Math.random() * 1800,
+      parallax: 0.62 + Math.random() * 0.28,
+      alpha: 0.1 + Math.random() * 0.12
     });
   }
   return list;
@@ -204,29 +287,35 @@ export function createGameEngine(canvas, callbacks = {}) {
   const spatialHash = createSpatialHash();
   const queryScratch = [];
   const queryScratch2 = [];
-  const stars = createStarfield(72);
+  const stars = createStarfield(78);
+  const spaceDust = createSpaceDust(26);
 
   // Viewport & Quality State
   let viewW = 1;
   let viewH = 1;
   let activeDpr = 1;
-  let bgGradient = null;
+  let biomeGradients = [];
   let qualityMode = 'auto'; // 'high' | 'auto' | 'performance'
   let lowFxMode = false;
   let showFps = false;
-  let avgFrameMs = 16.6;
+  let autoPickPerks = false;
+  let avgFrameMs = 10.0;
   let slowFrameStreak = 0;
   let fastFrameStreak = 0;
   let smoothFps = 60;
 
   // Game Loop & State
-  let state = 'menu'; // 'menu' | 'playing' | 'paused' | 'levelup' | 'gameover'
+  let state = 'menu'; // 'menu' | 'playing' | 'paused' | 'levelup' | 'selfdestruct' | 'gameover'
   let rafId = null;
   let destroyed = false;
   let lastTs = performance.now();
   let bgOrbit = 0;
   let hudSyncTimer = 0;
   let lastDashReady = true;
+
+  // Self-destruct dramatic sequence state
+  let selfDestructTimer = 0;
+  let selfDestructStage = 0;
 
   // Run Entities
   let player = null;
@@ -236,14 +325,35 @@ export function createGameEngine(canvas, callbacks = {}) {
   let enemyBullets = [];
   let gems = [];
   let particles = [];
+  let explosionPuffs = [];
+  let debrisShards = [];
   let floatTexts = [];
   let shockwaves = [];
   let lightningArcs = [];
   let mines = [];
   let blackHoles = [];
   let wingmen = [];
+  let fusionLinks = [];
+  let hazardZones = [];
   let activeDecoy = null;
   let activeBoss = null;
+
+  // Infinite Open-World Sector & POI State (strictly bounded 3x3 sector cache!)
+  let activeSectors = new Map();
+  let capturedSectors = new Set();
+  let destroyedAsteroids = new Set();
+  let currentSectorKey = '0,0';
+  let currentSectorInfo = { sx: 0, sy: 0, biomeIndex: 0, biomeName: COSMIC_BIOMES[0].name, distBonus: 1.0 };
+  let sectorBannerCd = 0;
+
+  // Swarm Fusion, AI Evolution & Anti-Camping State
+  let fusionTimer = 4.5;
+  let evolvedBlueprints = [];
+  let campAnchorX = 0;
+  let campAnchorY = 0;
+  let campTimer = 0;
+  let campingScore = 0;
+  let damageSmokeTimer = 0;
 
   // Run Counters
   let gameTime = 0;
@@ -277,21 +387,26 @@ export function createGameEngine(canvas, callbacks = {}) {
   };
 
   /* =========================================================
-     1. VIEWPORT, DPR & QUALITY GOVERNOR
+     1. VIEWPORT, DPR & UNCAPPED 120+ FPS QUALITY GOVERNOR
      ========================================================= */
   function computeTargetDpr() {
-    const raw = window.devicePixelRatio || 1;
-    if (qualityMode === 'performance') return 1;
+    const raw = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    if (qualityMode === 'performance') {
+      // "120 FPS Turbo": DPR 1.0-1.25 to keep high-Hz mobile GPUs locked at 120Hz
+      return Math.min(raw, raw >= 2 ? 1.15 : 1.0);
+    }
     if (qualityMode === 'high') return Math.min(raw, 1.75);
     // 'auto'
-    return lowFxMode ? 1 : Math.min(raw, 1.4);
+    return lowFxMode ? 1.0 : Math.min(raw, 1.45);
   }
 
   function resize() {
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    viewW = Math.max(1, Math.round(rect.width || window.innerWidth));
-    viewH = Math.max(1, Math.round(rect.height || window.innerHeight));
+    const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { width: 800, height: 600 };
+    const winW = typeof window !== 'undefined' ? window.innerWidth : 800;
+    const winH = typeof window !== 'undefined' ? window.innerHeight : 600;
+    viewW = Math.max(1, Math.round(rect.width || winW));
+    viewH = Math.max(1, Math.round(rect.height || winH));
     activeDpr = computeTargetDpr();
 
     const pixelW = Math.max(1, Math.round(viewW * activeDpr));
@@ -302,19 +417,22 @@ export function createGameEngine(canvas, callbacks = {}) {
     }
     ctx.setTransform(activeDpr, 0, 0, activeDpr, 0, 0);
 
-    // Cache deep calm obsidian-indigo background gradient ONLY on resize
-    const maxR = Math.max(viewW, viewH) * 0.82;
-    bgGradient = ctx.createRadialGradient(
-      viewW * 0.5,
-      viewH * 0.44,
-      16,
-      viewW * 0.5,
-      viewH * 0.5,
-      maxR
-    );
-    bgGradient.addColorStop(0, '#0a0e22');
-    bgGradient.addColorStop(0.58, '#060916');
-    bgGradient.addColorStop(1, '#04060f');
+    // Pre-cache radial backdrop gradients for all 5 Cosmic Biomes (zero per-frame allocations)
+    const maxR = Math.max(viewW, viewH) * 0.85;
+    biomeGradients = COSMIC_BIOMES.map((biome) => {
+      const g = ctx.createRadialGradient(
+        viewW * 0.5,
+        viewH * 0.44,
+        16,
+        viewW * 0.5,
+        viewH * 0.5,
+        maxR
+      );
+      g.addColorStop(0, biome.bg[0]);
+      g.addColorStop(0.58, biome.bg[1]);
+      g.addColorStop(1, biome.bg[2]);
+      return g;
+    });
   }
 
   function setQuality(mode) {
@@ -332,17 +450,185 @@ export function createGameEngine(canvas, callbacks = {}) {
     emitHud(true);
   }
 
+  function setAutoPickPerks(enabled) {
+    autoPickPerks = !!enabled;
+    emitHud(true);
+  }
+
   function particleCap() {
-    return lowFxMode || qualityMode === 'performance' ? 75 : 160;
+    return lowFxMode || qualityMode === 'performance' ? 85 : 185;
+  }
+
+  function puffCap() {
+    return lowFxMode || qualityMode === 'performance' ? 28 : 68;
+  }
+
+  function debrisCap() {
+    return lowFxMode || qualityMode === 'performance' ? 22 : 52;
   }
 
   function floatTextCap() {
-    return lowFxMode || qualityMode === 'performance' ? 20 : 32;
+    return lowFxMode || qualityMode === 'performance' ? 20 : 34;
   }
 
   /* =========================================================
-     2. HUD & CALLBACK DISPATCH
+     2. DETERMINISTIC PROCEDURAL SECTOR SYSTEM (OPEN WORLD)
      ========================================================= */
+  function buildSectorData(sx, sy) {
+    const key = `${sx},${sy}`;
+    const biomeIndex = getSectorBiomeIndex(sx, sy);
+    const biome = COSMIC_BIOMES[biomeIndex];
+    const centerX = sx * SECTOR_SIZE;
+    const centerY = sy * SECTOR_SIZE;
+
+    // 1) Derelict Supply Vault POI
+    let vault = null;
+    if (!capturedSectors.has(key)) {
+      if (sx === 0 && sy === 0) {
+        // Guaranteed approachable starter Supply Vault near origin
+        vault = {
+          key,
+          sx,
+          sy,
+          x: 430,
+          y: -310,
+          radius: 66,
+          progress: 0,
+          captureTime: 3.0,
+          captured: false,
+          pulse: 0
+        };
+      } else if (hash2D(sx, sy, 31) < 0.78) {
+        const vx = centerX + (hash2D(sx, sy, 37) - 0.5) * (SECTOR_SIZE * 0.68);
+        const vy = centerY + (hash2D(sx, sy, 41) - 0.5) * (SECTOR_SIZE * 0.68);
+        vault = {
+          key,
+          sx,
+          sy,
+          x: vx,
+          y: vy,
+          radius: 66,
+          progress: 0,
+          captureTime: 3.0,
+          captured: false,
+          pulse: hash2D(sx, sy, 43) * Math.PI * 2
+        };
+      }
+    }
+
+    // 2) Destructible Space Asteroids (3-5 per sector, heavier in Amber Asteroid Field)
+    const asteroids = [];
+    const baseCount = biomeIndex === 3 ? 5 : 3 + Math.floor(hash2D(sx, sy, 53) * 3);
+    const distBonus = computeDistBonus(centerX, centerY);
+    for (let i = 0; i < baseCount; i++) {
+      const aid = `${key}:${i}`;
+      if (destroyedAsteroids.has(aid)) continue;
+      const ax = centerX + (hash2D(sx, sy, 70 + i * 7) - 0.5) * (SECTOR_SIZE * 0.84);
+      const ay = centerY + (hash2D(sx, sy, 71 + i * 7) - 0.5) * (SECTOR_SIZE * 0.84);
+
+      // Keep origin spawn zone & Supply Vault clear of asteroids
+      if (sx === 0 && sy === 0 && ax * ax + ay * ay < 240 * 240) continue;
+      if (vault) {
+        const dvx = ax - vault.x;
+        const dvy = ay - vault.y;
+        if (dvx * dvx + dvy * dvy < 145 * 145) continue;
+      }
+
+      const radius = 21 + Math.floor(hash2D(sx, sy, 73 + i * 7) * 14);
+      const maxHp = Math.round((44 + radius * 1.4 + wave * 12) * distBonus);
+      asteroids.push({
+        id: aid,
+        x: ax,
+        y: ay,
+        radius,
+        hp: maxHp,
+        maxHp,
+        hitFlash: 0,
+        variant: Math.floor(hash2D(sx, sy, 75 + i * 7) * 4),
+        rot: hash2D(sx, sy, 77 + i * 7) * Math.PI * 2,
+        rotSpeed: (hash2D(sx, sy, 79 + i * 7) - 0.5) * 0.65
+      });
+    }
+
+    return {
+      key,
+      sx,
+      sy,
+      biomeIndex,
+      biomeName: biome.name,
+      vault,
+      asteroids
+    };
+  }
+
+  function syncActiveSectors(px, py) {
+    const { sx, sy } = getSectorCoords(px, py);
+    const key = `${sx},${sy}`;
+    const biomeIndex = getSectorBiomeIndex(sx, sy);
+    const distBonus = computeDistBonus(px, py);
+
+    const prevKey = currentSectorKey;
+    const prevBiome = currentSectorInfo.biomeIndex;
+    currentSectorKey = key;
+    currentSectorInfo = {
+      sx,
+      sy,
+      biomeIndex,
+      biomeName: COSMIC_BIOMES[biomeIndex].name,
+      distBonus: Number(distBonus.toFixed(2))
+    };
+
+    // Ensure 3x3 sector neighborhood exists
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const nSx = sx + dx;
+        const nSy = sy + dy;
+        const nKey = `${nSx},${nSy}`;
+        if (!activeSectors.has(nKey)) {
+          activeSectors.set(nKey, buildSectorData(nSx, nSy));
+        }
+      }
+    }
+
+    // Evict any sector outside Chebyshev distance 1 -> ZERO unbounded memory growth!
+    for (const [sKey, sec] of activeSectors) {
+      if (Math.abs(sec.sx - sx) > 1 || Math.abs(sec.sy - sy) > 1) {
+        activeSectors.delete(sKey);
+      }
+    }
+
+    // Prune very old asteroid/vault set entries if exploring tens of thousands of sectors
+    if (destroyedAsteroids.size > 400) {
+      const iter = destroyedAsteroids.values();
+      for (let i = 0; i < 120; i++) {
+        const old = iter.next();
+        if (old.done) break;
+        destroyedAsteroids.delete(old.value);
+      }
+    }
+
+    if (key !== prevKey && state === 'playing' && sectorBannerCd <= 0) {
+      if (biomeIndex !== prevBiome || Math.abs(sx) + Math.abs(sy) > 0) {
+        emitBanner(
+          `SECTOR ${sx},${sy} • ${COSMIC_BIOMES[biomeIndex].name.toUpperCase()} (${distBonus.toFixed(1)}× ✦)`,
+          'normal'
+        );
+        sectorBannerCd = 4.5;
+      }
+      emitHud(true);
+    }
+  }
+
+  /* =========================================================
+     3. HUD, PENDING CREDITS & CALLBACK DISPATCH
+     ========================================================= */
+  function getPendingCredits() {
+    if (!player) return 0;
+    const scoreCredits = Math.floor(score / 75);
+    const waveCredits = wave * 6;
+    return Math.round((runCredits + scoreCredits + waveCredits) * (player.creditMult || 1));
+  }
+
   function buildActiveBuffs() {
     const list = [];
     if (frenzyTimer > 0) {
@@ -387,11 +673,19 @@ export function createGameEngine(canvas, callbacks = {}) {
       score,
       kills,
       runCredits,
+      pendingCredits: getPendingCredits(),
       combo,
       comboMult: Math.min(5, 1 + Math.floor(combo / 8)),
       dashTimer: player.dashTimer,
       dashCd: player.dashCd,
       dashReady,
+      sector: {
+        sx: currentSectorInfo.sx,
+        sy: currentSectorInfo.sy,
+        biomeIndex: currentSectorInfo.biomeIndex,
+        biomeName: currentSectorInfo.biomeName,
+        distBonus: currentSectorInfo.distBonus
+      },
       boss:
         activeBoss && activeBoss.hp > 0
           ? {
@@ -406,6 +700,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       activeBuffs: buildActiveBuffs(),
       fps: Math.round(smoothFps),
       showFps,
+      autoPickPerks,
       quality: qualityMode,
       lowFxMode
     });
@@ -422,7 +717,7 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   /* =========================================================
-     3. EFFECTS & COLLECTIBLE SPAWNERS
+     4. REALISTIC-LEANING MULTI-STAGE EXPLOSIONS & FX SPAWNERS
      ========================================================= */
   function spawnBurst(x, y, color, count, speed) {
     const cap = particleCap();
@@ -445,6 +740,162 @@ export function createGameEngine(canvas, callbacks = {}) {
     }
   }
 
+  function pushPuff(puff) {
+    const cap = puffCap();
+    if (explosionPuffs.length >= cap) {
+      swapPop(explosionPuffs, 0);
+    }
+    explosionPuffs.push(puff);
+  }
+
+  /**
+   * 5-Stage Realistic-Leaning Space Explosion:
+   * 1. Brief white-hot thermal flash core
+   * 2. Expanding fiery orange-amber fireball puffs
+   * 3. Billowing dark dissipating smoke clouds
+   * 4. Tumbling metallic/rocky hull debris shards + hot ember sparks
+   * 5. Crisp expanding shockwave ring
+   */
+  function spawnExplosion(x, y, scale = 1.0, accentColor = '#f97316', isBig = false, isRocky = false) {
+    const s = clamp(scale, 0.55, 3.2);
+    const low = lowFxMode || qualityMode === 'performance';
+
+    // Stage 1: White-hot thermal flash core
+    pushPuff({
+      kind: 'flash',
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      r0: 14 * s,
+      r1: 42 * s,
+      rot: Math.random() * Math.PI,
+      vrot: 0,
+      variant: 0,
+      alpha: 0.96,
+      life: isBig ? 0.14 : 0.1,
+      maxLife: isBig ? 0.14 : 0.1
+    });
+
+    // Stage 2: Expanding fiery orange-amber fireball puffs
+    const fireCount = low ? (isBig ? 3 : 2) : (isBig ? 6 : 3);
+    for (let i = 0; i < fireCount; i++) {
+      const a = (i / fireCount) * Math.PI * 2 + Math.random() * 0.7;
+      const spd = (24 + Math.random() * 68) * s;
+      const maxLife = (0.28 + Math.random() * 0.22) * (isBig ? 1.25 : 1);
+      pushPuff({
+        kind: 'fire',
+        x: x + Math.cos(a) * (4 * s),
+        y: y + Math.sin(a) * (4 * s),
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r0: (10 + Math.random() * 8) * s,
+        r1: (28 + Math.random() * 18) * s,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 2.2,
+        variant: i % 3,
+        alpha: 0.9,
+        life: maxLife,
+        maxLife
+      });
+    }
+
+    // Stage 3: Billowing dark dissipating smoke clouds
+    const smokeCount = low ? (isBig ? 2 : 1) : (isBig ? 5 : 2);
+    for (let i = 0; i < smokeCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (16 + Math.random() * 44) * s;
+      const maxLife = (0.52 + Math.random() * 0.36) * (isBig ? 1.2 : 1);
+      pushPuff({
+        kind: 'smoke',
+        x: x + Math.cos(a) * (6 * s),
+        y: y + Math.sin(a) * (6 * s),
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r0: (12 + Math.random() * 6) * s,
+        r1: (34 + Math.random() * 20) * s,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 1.1,
+        variant: i % 2,
+        alpha: isBig ? 0.78 : 0.62,
+        life: maxLife,
+        maxLife
+      });
+    }
+
+    // Stage 4a: Tumbling metallic hull / rock debris shards
+    const dCap = debrisCap();
+    const shardCount = low ? (isBig ? 4 : 2) : (isBig ? 9 : 4);
+    for (let i = 0; i < shardCount; i++) {
+      if (debrisShards.length >= dCap) swapPop(debrisShards, 0);
+      const a = Math.random() * Math.PI * 2;
+      const spd = (75 + Math.random() * 175) * Math.min(1.6, s);
+      const maxLife = 0.42 + Math.random() * 0.42;
+      debrisShards.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 14,
+        w: (3.2 + Math.random() * 4.5) * Math.min(1.5, s),
+        h: (1.8 + Math.random() * 2.6) * Math.min(1.5, s),
+        color: isRocky
+          ? (i % 2 === 0 ? '#64748b' : '#475569')
+          : (i % 3 === 0 ? accentColor : i % 2 === 0 ? '#94a3b8' : '#334155'),
+        life: maxLife,
+        maxLife
+      });
+    }
+
+    // Stage 4b: Hot flying ember sparks
+    const emberCount = low ? (isBig ? 4 : 2) : (isBig ? 10 : 4);
+    for (let i = 0; i < emberCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (120 + Math.random() * 220) * Math.min(1.5, s);
+      const maxLife = 0.25 + Math.random() * 0.3;
+      pushPuff({
+        kind: 'ember',
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r0: 10 * Math.min(1.3, s),
+        r1: 6 * Math.min(1.3, s),
+        rot: a,
+        vrot: 0,
+        variant: 0,
+        alpha: 0.95,
+        life: maxLife,
+        maxLife
+      });
+    }
+
+    // Stage 5: Crisp expanding shockwave ring
+    spawnShockwave(x, y, 42 * s, accentColor, isBig ? 0.46 : 0.3);
+    if (isBig) {
+      spawnShockwave(x, y, 28 * s, '#fef08a', 0.28);
+    }
+  }
+
+  function spawnDamageSmoke(x, y, backVx, backVy) {
+    pushPuff({
+      kind: 'smoke',
+      x: x + (Math.random() - 0.5) * 8,
+      y: y + (Math.random() - 0.5) * 8,
+      vx: backVx + (Math.random() - 0.5) * 18,
+      vy: backVy + (Math.random() - 0.5) * 18,
+      r0: 6,
+      r1: 18,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 1.4,
+      variant: Math.random() < 0.5 ? 0 : 1,
+      alpha: 0.55,
+      life: 0.48,
+      maxLife: 0.48
+    });
+  }
+
   function spawnFloatText(x, y, text, color, size = 12, life = 0.55) {
     const cap = floatTextCap();
     if (floatTexts.length >= cap) return;
@@ -461,7 +912,7 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   function spawnShockwave(x, y, maxR, color, duration = 0.36) {
-    if (shockwaves.length >= 24) swapPop(shockwaves, 0);
+    if (shockwaves.length >= 26) swapPop(shockwaves, 0);
     shockwaves.push({
       x,
       y,
@@ -473,8 +924,20 @@ export function createGameEngine(canvas, callbacks = {}) {
     });
   }
 
+  function spawnHazardZone(x, y, radius = 78, delay = 1.25, dmg = 26, color = '#f43f5e') {
+    if (hazardZones.length >= 14) swapPop(hazardZones, 0);
+    hazardZones.push({
+      x,
+      y,
+      radius,
+      delay,
+      maxDelay: Math.max(0.25, delay),
+      dmg,
+      color
+    });
+  }
+
   function spawnGem(gem) {
-    // Keep gem count bounded without losing XP by merging oldest XP shards
     if (gems.length >= 220 && gem.kind === 'xp') {
       for (let i = 0; i < gems.length; i++) {
         if (gems[i].kind === 'xp' && !gems[i].magnetized) {
@@ -491,8 +954,8 @@ export function createGameEngine(canvas, callbacks = {}) {
     const def = TACTICAL_PICKUPS[pickupId];
     if (!def) return;
     spawnGem({
-      x: clamp(x, -HALF_WORLD + 80, HALF_WORLD - 80),
-      y: clamp(y, -HALF_WORLD + 80, HALF_WORLD - 80),
+      x,
+      y,
       kind: 'pickup',
       pickupId: def.id,
       value: 1,
@@ -512,13 +975,39 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   /* =========================================================
-     4. RUN LIFECYCLE (startRun, pause, resume, stopToMenu, endRun)
+     5. RUN LIFECYCLE (startRun, pause, resume, selfDestruct, endRun)
      ========================================================= */
   function clearJoystick() {
     joy.active = false;
     joy.pointerId = null;
     joy.dx = 0;
     joy.dy = 0;
+  }
+
+  function getPerkContext() {
+    return {
+      wave,
+      gameTime,
+      sector: currentSectorInfo,
+      campingScore
+    };
+  }
+
+  function buildPlayerProfile() {
+    if (!player) {
+      return { campingScore: 0, hasDrones: false, speed: 240, dps: 80, wave, sectorDist: 0 };
+    }
+    const effFireRate = player.fireRate * player.fireRateMult;
+    const effCount = player.projCount + player.extraProj;
+    const dps = Math.round(player.damage * player.damageMult * effFireRate * effCount);
+    return {
+      campingScore,
+      hasDrones: player.droneCount > 0 || player.wingmanLevel > 0,
+      speed: Math.round(player.speed * player.speedMult),
+      dps,
+      wave,
+      sectorDist: Math.round(Math.hypot(player.x, player.y))
+    };
   }
 
   function startRun(shipSpec, customization = null, settings = {}) {
@@ -529,6 +1018,9 @@ export function createGameEngine(canvas, callbacks = {}) {
     }
     if (settings && typeof settings.showFps === 'boolean') {
       showFps = settings.showFps;
+    }
+    if (settings && typeof settings.autoPickPerks === 'boolean') {
+      autoPickPerks = settings.autoPickPerks;
     }
 
     const spec = shipSpec || {
@@ -621,11 +1113,12 @@ export function createGameEngine(canvas, callbacks = {}) {
       xpMult: spec.xpMult || 1,
       creditMult: 1,
 
-      // Leveling & Perks
+      // Leveling, Perks & AI Procedural Procs
       level: 1,
       xp: 0,
       xpNeeded: 55,
       perks: {},
+      aiProcs: [],
 
       // Active mechanical perk systems
       droneCount: spec.startDrones || 0,
@@ -654,12 +1147,14 @@ export function createGameEngine(canvas, callbacks = {}) {
       wingmanLevel: 0,
       decoyLevel: 0,
 
-      // Dash & defense
+      // Dash, Combat FX & Defense
       dashCd: spec.dashCd || 2.8,
       dashTimer: 0,
       dashActive: 0,
       invuln: 0.7,
       hitFlash: 0,
+      muzzleFlash: 0,
+      _destroyed: false,
       afterimages: []
     };
 
@@ -668,14 +1163,35 @@ export function createGameEngine(canvas, callbacks = {}) {
     enemyBullets = [];
     gems = [];
     particles = [];
+    explosionPuffs = [];
+    debrisShards = [];
     floatTexts = [];
     shockwaves = [];
     lightningArcs = [];
     mines = [];
     blackHoles = [];
     wingmen = [];
+    fusionLinks = [];
+    hazardZones = [];
     activeDecoy = null;
     activeBoss = null;
+
+    activeSectors = new Map();
+    capturedSectors = new Set();
+    destroyedAsteroids = new Set();
+    currentSectorKey = '0,0';
+    currentSectorInfo = { sx: 0, sy: 0, biomeIndex: 0, biomeName: COSMIC_BIOMES[0].name, distBonus: 1.0 };
+    sectorBannerCd = 0;
+
+    fusionTimer = 4.5;
+    evolvedBlueprints = [];
+    campAnchorX = 0;
+    campAnchorY = 0;
+    campTimer = 0;
+    campingScore = 0;
+    damageSmokeTimer = 0;
+    selfDestructTimer = 0;
+    selfDestructStage = 0;
 
     gameTime = 0;
     wave = 1;
@@ -695,13 +1211,14 @@ export function createGameEngine(canvas, callbacks = {}) {
     hudSyncTimer = 0;
     clearJoystick();
 
+    syncActiveSectors(0, 0);
+
     state = 'playing';
     callbacks.onStateChange?.(state);
     emitPerkStrip();
     emitHud(true);
-    emitBanner('WAVE 1 — ENGAGE!', 'normal');
+    emitBanner('WAVE 1 — INFINITE SECTOR OPEN!', 'normal');
 
-    // Immediate welcoming skirmish ring
     for (let i = 0; i < 5; i++) {
       spawnWaveEnemy('scout');
     }
@@ -713,6 +1230,7 @@ export function createGameEngine(canvas, callbacks = {}) {
     clearJoystick();
     callbacks.onPauseChange?.(true);
     callbacks.onStateChange?.(state);
+    emitHud(true);
   }
 
   function resume() {
@@ -729,7 +1247,60 @@ export function createGameEngine(canvas, callbacks = {}) {
     clearJoystick();
     activeBoss = null;
     activeDecoy = null;
+    fusionLinks = [];
+    hazardZones = [];
     callbacks.onStateChange?.(state);
+  }
+
+  /**
+   * Dramatic 0.55s multi-stage self-destruct sequence that transitions cleanly
+   * into endRun() so ALL earned Credits, Score, Unlocks, and Leaderboard records are banked!
+   */
+  function selfDestruct() {
+    if (!player) return false;
+    if (state !== 'playing' && state !== 'paused' && state !== 'levelup') return false;
+    state = 'selfdestruct';
+    selfDestructTimer = 0.55;
+    selfDestructStage = 0;
+    clearJoystick();
+    callbacks.onPauseChange?.(false);
+    callbacks.onStateChange?.(state);
+
+    SFX.selfDestruct?.();
+    screenShake = 18;
+    spawnExplosion(player.x, player.y, 1.35, playerCustom?.colors?.glow || '#f97316', false);
+    spawnFloatText(player.x, player.y - 26, 'SELF-DESTRUCT!', '#fb7185', 16, 0.75);
+    emitHud(true);
+    return true;
+  }
+
+  function updateSelfDestruct(dt) {
+    selfDestructTimer -= dt;
+    if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 22);
+
+    const elapsed = 0.55 - selfDestructTimer;
+    if (selfDestructStage === 0 && elapsed >= 0.18 && player) {
+      selfDestructStage = 1;
+      screenShake = 22;
+      spawnExplosion(player.x + 12, player.y - 8, 1.85, '#fbbf24', true);
+      spawnExplosion(player.x - 10, player.y + 10, 1.65, '#fb7185', true);
+      SFX.explode?.(true);
+    } else if (selfDestructStage === 1 && elapsed >= 0.36 && player) {
+      selfDestructStage = 2;
+      player._destroyed = true;
+      screenShake = 28;
+      spawnExplosion(player.x, player.y, 2.8, '#f97316', true);
+      spawnShockwave(player.x, player.y, 240, '#fde047', 0.45);
+      spawnShockwave(player.x, player.y, 170, playerCustom?.colors?.hull || '#38bdf8', 0.36);
+      SFX.explode?.(true);
+    }
+
+    updateVisualPools(dt);
+
+    if (selfDestructTimer <= 0) {
+      if (player) player.hp = 0;
+      endRun();
+    }
   }
 
   function endRun() {
@@ -740,43 +1311,78 @@ export function createGameEngine(canvas, callbacks = {}) {
 
     const scoreCredits = Math.floor(score / 75);
     const waveCredits = wave * 6;
-    const totalEarned = Math.round((runCredits + scoreCredits + waveCredits) * (player.creditMult || 1));
+    const totalEarned = getPendingCredits();
 
     emitHud(true);
     if (callbacks.onGameOver) {
       callbacks.onGameOver({
         score,
         wave,
-        level: player.level,
+        level: player ? player.level : 1,
         kills,
         runCredits,
         scoreCredits,
         waveCredits,
         totalEarned,
         bossesDefeated: bossesDefeatedThisRun,
-        shipId: player.spec.id,
-        shipName: player.spec.name,
-        shipCategory: player.spec.category,
+        shipId: player?.spec?.id || 'star_dart',
+        shipName: player?.spec?.name || 'Star Dart',
+        shipCategory: player?.spec?.category || 'Interceptor',
         timeSurvived: gameTime,
-        perks: { ...player.perks }
+        sector: { ...currentSectorInfo },
+        perks: player ? { ...player.perks } : {}
       });
     }
   }
 
   /* =========================================================
-     5. PERK DRAFTING & APPLICATION
+     6. PERK DRAFTING, AUTO-PICK PERKS & AI PROCS
      ========================================================= */
+  function applyPerkStats(perk) {
+    if (!player || !perk) return;
+    const nextLvl = (player.perks[perk.id] || 0) + 1;
+    player.perks[perk.id] = nextLvl;
+    if (typeof perk.apply === 'function') {
+      perk.apply(player, nextLvl);
+    }
+    if (!Array.isArray(player.aiProcs)) player.aiProcs = [];
+    syncWingmenCount();
+  }
+
   function gainXp(amount) {
     if (!player || state !== 'playing') return;
     player.xp += Math.round(amount * player.xpMult);
-    if (player.xp >= player.xpNeeded) {
+
+    let guard = 0;
+    while (player.xp >= player.xpNeeded && guard < 10) {
+      guard += 1;
       player.xp -= player.xpNeeded;
       player.level += 1;
       player.xpNeeded = Math.round(
         55 + (player.level - 1) * 34 + Math.pow(player.level - 1, 1.38) * 14
       );
       rerollsLeft = 1;
-      openPerkDraft();
+
+      if (autoPickPerks) {
+        // Seamless Auto-Pick Perks without interrupting 120 FPS gameplay!
+        const choices = rollPerkChoices(player, 3, getPerkContext());
+        const picked =
+          (typeof pickRecommendedPerk === 'function'
+            ? pickRecommendedPerk(player, choices)
+            : choices[0]) || choices[0];
+        if (picked) {
+          applyPerkStats(picked);
+          SFX.powerup?.();
+          callbacks.onPerkSelected?.(picked);
+          emitPerkStrip();
+          emitBanner(`LVL ${player.level} • AUTO: ${picked.icon || '✦'} ${picked.name}`, 'pickup');
+          spawnFloatText(player.x, player.y - 28, `AUTO: ${picked.name}`, '#38bdf8', 13, 0.9);
+        }
+        emitHud(true);
+      } else {
+        openPerkDraft();
+        break;
+      }
     }
   }
 
@@ -784,7 +1390,7 @@ export function createGameEngine(canvas, callbacks = {}) {
     state = 'levelup';
     clearJoystick();
     SFX.levelUp?.();
-    currentPerkChoices = rollPerkChoices(player, 3);
+    currentPerkChoices = rollPerkChoices(player, 3, getPerkContext());
     callbacks.onStateChange?.(state);
     emitHud(true);
     if (callbacks.onLevelUp) {
@@ -796,7 +1402,7 @@ export function createGameEngine(canvas, callbacks = {}) {
     if (state !== 'levelup' || rerollsLeft <= 0 || !player) return false;
     rerollsLeft -= 1;
     SFX.uiClick?.();
-    currentPerkChoices = rollPerkChoices(player, 3);
+    currentPerkChoices = rollPerkChoices(player, 3, getPerkContext());
     if (callbacks.onLevelUp) {
       callbacks.onLevelUp(player.level, currentPerkChoices, rerollsLeft);
     }
@@ -823,12 +1429,7 @@ export function createGameEngine(canvas, callbacks = {}) {
 
   function applyPerk(perk) {
     if (!player || !perk) return;
-    const nextLvl = (player.perks[perk.id] || 0) + 1;
-    player.perks[perk.id] = nextLvl;
-    if (typeof perk.apply === 'function') {
-      perk.apply(player, nextLvl);
-    }
-    syncWingmenCount();
+    applyPerkStats(perk);
     currentPerkChoices = [];
     state = 'playing';
     lastTs = performance.now();
@@ -837,25 +1438,213 @@ export function createGameEngine(canvas, callbacks = {}) {
     emitPerkStrip();
     emitHud(true);
 
-    // Chain another level-up if excess XP remains
     if (player.xp >= player.xpNeeded) {
       gainXp(0);
     }
   }
 
+  /**
+   * Execute procedural AI Perk Procs (`player.aiProcs`).
+   * Schema: { id, label, trigger, effect, chance, cooldown, timer, power, radius, color }
+   */
+  function executeAiProcEffect(proc, ox, oy, targetEnemy = null) {
+    if (!player) return;
+    const effect = proc.effect || 'nova';
+    const color = proc.color || '#38bdf8';
+    const rawPower = proc.power || 1.25;
+    const isNormalized = rawPower <= 4.0;
+    const radius = proc.radius || 140;
+    const baseDmg = isNormalized ? Math.max(12, (player.damage || 18) * 1.45 * rawPower) : rawPower;
+    const dmg = Math.max(10, Math.round(baseDmg * (player.damageMult || 1)));
+
+    if (effect === 'nova') {
+      spawnShockwave(ox, oy, radius, color, 0.36);
+      spawnBurst(ox, oy, color, 10, 155);
+      const hits = spatialHash.queryRadius(ox, oy, radius + 44, queryScratch2);
+      for (let i = 0; i < hits.length; i++) {
+        const en = hits[i];
+        if (en.hp <= 0) continue;
+        const dx = en.x - ox;
+        const dy = en.y - oy;
+        const maxD = radius + en.radius;
+        if (dx * dx + dy * dy <= maxD * maxD) {
+          damageEnemy(en, dmg, false, color, true);
+          en.slowTimer = Math.max(en.slowTimer || 0, 1.4);
+        }
+      }
+    } else if (effect === 'lightning') {
+      const start = targetEnemy && targetEnemy.hp > 0 ? targetEnemy : spatialHash.findNearest(ox, oy, Math.max(240, radius));
+      if (start) {
+        const hit = new Set([start]);
+        let curr = start;
+        damageEnemy(start, dmg, false, color, true);
+        for (let j = 0; j < 3; j++) {
+          const next = spatialHash.findNearest(curr.x, curr.y, 195, hit);
+          if (!next) break;
+          hit.add(next);
+          if (lightningArcs.length < 28) {
+            lightningArcs.push({ x1: curr.x, y1: curr.y, x2: next.x, y2: next.y, life: 0.16, color });
+          }
+          damageEnemy(next, Math.round(dmg * 0.8), false, color, true);
+          curr = next;
+        }
+      }
+    } else if (effect === 'missile') {
+      const count = isNormalized ? (rawPower >= 1.65 ? 2 : 1) : (rawPower >= 45 ? 2 : 1);
+      for (let i = 0; i < count; i++) {
+        const a = player.angle + (i - (count - 1) * 0.5) * 0.6 + (Math.random() - 0.5) * 0.3;
+        bullets.push({
+          x: ox,
+          y: oy,
+          vx: Math.cos(a) * 280,
+          vy: Math.sin(a) * 280,
+          angle: a,
+          speed: 470,
+          radius: 5.5,
+          dmg: Math.round(dmg * 1.25),
+          isCrit: false,
+          color,
+          pierce: 0,
+          bounces: 0,
+          splash: Math.min(60, radius * 0.45),
+          kind: 'missile',
+          homing: true,
+          life: 2.4,
+          hitSet: new Set()
+        });
+      }
+    } else if (effect === 'mine') {
+      if (mines.length >= 12) swapPop(mines, 0);
+      mines.push({
+        x: ox,
+        y: oy,
+        armTimer: 0.25,
+        life: 14,
+        triggerR: 46,
+        blastR: Math.max(96, radius),
+        dmg: Math.round(dmg * 1.35),
+        pulse: Math.random() * Math.PI * 2
+      });
+    } else if (effect === 'blackHole') {
+      if (blackHoles.length < 4) {
+        blackHoles.push({
+          x: ox,
+          y: oy,
+          vx: 0,
+          vy: 0,
+          travelTimer: 0,
+          life: 2.1,
+          maxLife: 2.1,
+          pullRadius: Math.max(130, radius),
+          coreRadius: 20,
+          dmg: Math.max(6, Math.round(dmg * 0.4)),
+          tickTimer: 0.18,
+          spin: 0
+        });
+      }
+    } else if (effect === 'heal') {
+      const healAmt = isNormalized
+        ? Math.max(4, Math.round((player.maxHp || 100) * 0.045 * rawPower))
+        : Math.max(2, Math.round(rawPower));
+      if (player.hp < player.maxHp) {
+        player.hp = Math.min(player.maxHp, player.hp + healAmt);
+        spawnFloatText(player.x, player.y - 22, `+${healAmt} HP`, '#4ade80', 12, 0.6);
+      }
+    } else if (effect === 'shockwave') {
+      spawnShockwave(ox, oy, radius, color, 0.34);
+      const r2 = radius * radius;
+      for (let i = enemyBullets.length - 1; i >= 0; i--) {
+        const b = enemyBullets[i];
+        const dx = b.x - ox;
+        const dy = b.y - oy;
+        if (dx * dx + dy * dy <= r2 * 0.55) swapPop(enemyBullets, i);
+      }
+      const hits = spatialHash.queryRadius(ox, oy, radius + 44, queryScratch2);
+      for (let i = 0; i < hits.length; i++) {
+        const en = hits[i];
+        if (en.hp <= 0) continue;
+        const dx = en.x - ox;
+        const dy = en.y - oy;
+        const dSq = dx * dx + dy * dy;
+        const maxD = radius + en.radius;
+        if (dSq <= maxD * maxD && dSq > 0.01) {
+          damageEnemy(en, dmg, false, color, true);
+          if (!en.isBoss) {
+            const d = Math.sqrt(dSq);
+            en.x += (dx / d) * 44;
+            en.y += (dy / d) * 44;
+          }
+        }
+      }
+    } else if (effect === 'volley') {
+      const bolts = 6;
+      const baseA = Math.random() * Math.PI * 2;
+      for (let i = 0; i < bolts; i++) {
+        const a = baseA + (i / bolts) * Math.PI * 2;
+        bullets.push({
+          x: ox + Math.cos(a) * 10,
+          y: oy + Math.sin(a) * 10,
+          vx: Math.cos(a) * 560,
+          vy: Math.sin(a) * 560,
+          angle: a,
+          radius: 4.5,
+          dmg: Math.round(dmg * 0.85),
+          isCrit: false,
+          color,
+          pierce: 1,
+          bounces: 0,
+          splash: 0,
+          kind: 'pulse',
+          life: 0.72,
+          hitSet: new Set()
+        });
+      }
+    }
+  }
+
+  function triggerAiProcs(triggerName, ox, oy, targetEnemy = null) {
+    if (!player || !Array.isArray(player.aiProcs) || player.aiProcs.length === 0) return;
+    for (let i = 0; i < player.aiProcs.length; i++) {
+      const proc = player.aiProcs[i];
+      if (!proc || proc.trigger !== triggerName) continue;
+      if ((proc.timer || 0) > 0) continue;
+      const chance = proc.chance !== undefined ? proc.chance : 1;
+      if (chance < 1 && Math.random() > chance) continue;
+      proc.timer = Math.max(0.2, proc.cooldown || 0.75);
+      executeAiProcEffect(proc, ox, oy, targetEnemy);
+    }
+  }
+
   /* =========================================================
-     6. ENEMY & BOSS SPAWNING
+     7. ENEMY, AI-EVOLVED, FUSED & BOSS SPAWNING
      ========================================================= */
-  function spawnWaveEnemy(forcedType = null) {
+  function getAdaptiveEnemyScale() {
+    if (!player) return 1;
+    const lvlScale = 1 + Math.max(0, player.level - 3) * 0.055;
+    const distScale = 1 + (currentSectorInfo.distBonus - 1) * 0.45;
+    return lvlScale * distScale;
+  }
+
+  function spawnWaveEnemy(forcedType = null, forcedBlueprint = null) {
     if (!player) return null;
     const angle = Math.random() * Math.PI * 2;
-    const minDist = Math.max(viewW, viewH) * 0.56 + 64;
-    const dist = minDist + Math.random() * 140;
-    const x = clamp(player.x + Math.cos(angle) * dist, -HALF_WORLD + 60, HALF_WORLD - 60);
-    const y = clamp(player.y + Math.sin(angle) * dist, -HALF_WORLD + 60, HALF_WORLD - 60);
+    const minDist = Math.max(viewW, viewH) * 0.56 + 68;
+    const dist = minDist + Math.random() * 145;
+    const x = player.x + Math.cos(angle) * dist;
+    const y = player.y + Math.sin(angle) * dist;
+    const powerScale = getAdaptiveEnemyScale();
 
-    const type = forcedType || pickWaveEnemyType(wave);
-    const en = createEnemy(type, x, y, wave, gameTime);
+    let en = null;
+    if (forcedBlueprint) {
+      en = createAiEvolvedEnemy(forcedBlueprint, x, y, wave, gameTime, powerScale);
+    } else if (!forcedType && evolvedBlueprints.length > 0 && Math.random() < 0.26) {
+      const bp = evolvedBlueprints[Math.floor(Math.random() * evolvedBlueprints.length)];
+      en = createAiEvolvedEnemy(bp, x, y, wave, gameTime, powerScale);
+    } else {
+      const type = forcedType || pickWaveEnemyType(wave);
+      en = createEnemy(type, x, y, wave, gameTime, powerScale);
+    }
+
     if (!en) return null;
     en._baseSpeed = en.speed;
     en._qStamp = 0;
@@ -865,10 +1654,8 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   function spawnMinionAt(type, x, y) {
-    if (enemies.length >= 88) return null;
-    const cx = clamp(x, -HALF_WORLD + 50, HALF_WORLD - 50);
-    const cy = clamp(y, -HALF_WORLD + 50, HALF_WORLD - 50);
-    const en = createEnemy(type || 'mini', cx, cy, wave, gameTime);
+    if (enemies.length >= 92) return null;
+    const en = createEnemy(type || 'mini', x, y, wave, gameTime, getAdaptiveEnemyScale());
     if (!en) return null;
     en._baseSpeed = en.speed;
     en._qStamp = 0;
@@ -880,11 +1667,12 @@ export function createGameEngine(canvas, callbacks = {}) {
   function spawnBossForWave() {
     if (!player) return;
     const angle = Math.random() * Math.PI * 2;
-    const dist = Math.max(viewW, viewH) * 0.52 + 85;
-    const x = clamp(player.x + Math.cos(angle) * dist, -HALF_WORLD + 140, HALF_WORLD - 140);
-    const y = clamp(player.y + Math.sin(angle) * dist, -HALF_WORLD + 140, HALF_WORLD - 140);
+    const dist = Math.max(viewW, viewH) * 0.52 + 90;
+    const x = player.x + Math.cos(angle) * dist;
+    const y = player.y + Math.sin(angle) * dist;
+    const powerScale = getAdaptiveEnemyScale();
 
-    const boss = createBoss(wave, x, y);
+    const boss = createBoss(wave, x, y, powerScale);
     boss._baseSpeed = boss.speed;
     boss._qStamp = 0;
     boss._droneCd = 0;
@@ -896,8 +1684,155 @@ export function createGameEngine(canvas, callbacks = {}) {
     emitHud(true);
   }
 
+  function triggerAiEnemyEvolution() {
+    if (!player) return;
+    const profile = buildPlayerProfile();
+    const bp = generateAiEnemyBlueprint(wave, profile);
+    if (!bp) return;
+    evolvedBlueprints.push(bp);
+    if (evolvedBlueprints.length > 4) evolvedBlueprints.shift();
+    SFX.aiEvolve?.();
+    emitBanner(`🧬 AI EVOLVED: ${bp.name}`, 'boss');
+    // Immediately field 2 specimens of the new evolved species
+    spawnWaveEnemy(null, bp);
+    spawnWaveEnemy(null, bp);
+  }
+
   /* =========================================================
-     7. PLAYER DASH, WEAPONS & PERK ABILITIES
+     8. SWARM FUSION SYSTEM (ENEMY MERGING)
+     ========================================================= */
+  function tryStartFusionLink() {
+    if (wave < 2 || fusionLinks.length >= 3 || enemies.length < 3 || !player) return false;
+
+    const maxPairDistSq = 115 * 115;
+    const maxPlayerDistSq = 760 * 760;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const a = enemies[i];
+      if (!a || a.hp <= 0 || a.isBoss || a.isFused || a._fusing || a.canFuse === false) continue;
+      const dpx = a.x - player.x;
+      const dpy = a.y - player.y;
+      if (dpx * dpx + dpy * dpy > maxPlayerDistSq) continue;
+
+      const cluster = [a];
+      const near = spatialHash.queryRadius(a.x, a.y, 125, queryScratch);
+      for (let k = 0; k < near.length && cluster.length < 3; k++) {
+        const b = near[k];
+        if (b === a || b.hp <= 0 || b.isBoss || b.isFused || b._fusing || b.canFuse === false) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        if (dx * dx + dy * dy <= maxPairDistSq) {
+          cluster.push(b);
+        }
+      }
+
+      if (cluster.length >= 2) {
+        let mx = 0;
+        let my = 0;
+        for (let m = 0; m < cluster.length; m++) {
+          cluster[m]._fusing = true;
+          mx += cluster[m].x;
+          my += cluster[m].y;
+        }
+        mx /= cluster.length;
+        my /= cluster.length;
+        fusionLinks.push({
+          members: cluster,
+          x: mx,
+          y: my,
+          timer: 1.4,
+          maxTimer: 1.4,
+          color: a.color || '#f472b6'
+        });
+        SFX.fuseStart?.();
+        spawnFloatText(mx, my - 24, '⚡ FUSING!', '#fde047', 13, 0.85);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function updateFusionLinks(dt) {
+    if (wave >= 2) {
+      fusionTimer -= dt;
+      if (fusionTimer <= 0) {
+        tryStartFusionLink();
+        fusionTimer = Math.max(2.6, 4.7 - wave * 0.16);
+      }
+    }
+
+    for (let i = fusionLinks.length - 1; i >= 0; i--) {
+      const link = fusionLinks[i];
+      // Filter live surviving members
+      const alive = [];
+      let mx = 0;
+      let my = 0;
+      for (let m = 0; m < link.members.length; m++) {
+        const en = link.members[m];
+        if (en && en.hp > 0 && en._fusing) {
+          alive.push(en);
+          mx += en.x;
+          my += en.y;
+        }
+      }
+      link.members = alive;
+
+      if (alive.length < 2) {
+        for (let m = 0; m < alive.length; m++) alive[m]._fusing = false;
+        swapPop(fusionLinks, i);
+        continue;
+      }
+
+      mx /= alive.length;
+      my /= alive.length;
+      link.x = mx;
+      link.y = my;
+      link.timer -= dt;
+
+      // Magnetically draw fusing enemies toward midpoint
+      const pullRate = Math.min(1, dt * 3.8);
+      for (let m = 0; m < alive.length; m++) {
+        const en = alive[m];
+        en.x += (mx - en.x) * pullRate;
+        en.y += (my - en.y) * pullRate;
+      }
+
+      if (link.timer <= 0) {
+        // Complete Swarm Fusion!
+        for (let m = 0; m < alive.length; m++) {
+          alive[m]._fusing = false;
+          alive[m]._consumedByFusion = true;
+          alive[m].hp = 0;
+        }
+        // Immediately purge consumed source ships from enemies array
+        for (let eIdx = enemies.length - 1; eIdx >= 0; eIdx--) {
+          if (enemies[eIdx]._consumedByFusion) {
+            swapPop(enemies, eIdx);
+          }
+        }
+
+        const fused = createFusedEnemy(alive, wave, gameTime, getAdaptiveEnemyScale());
+        if (fused) {
+          fused.x = mx;
+          fused.y = my;
+          fused._baseSpeed = fused.speed;
+          fused._qStamp = 0;
+          fused._droneCd = 0;
+          enemies.push(fused);
+          SFX.fuseComplete?.();
+          spawnShockwave(mx, my, fused.radius * 3.2, '#fde047', 0.45);
+          spawnShockwave(mx, my, fused.radius * 2.1, fused.color || '#f43f5e', 0.34);
+          spawnBurst(mx, my, '#fde047', 16, 200);
+          screenShake = Math.max(screenShake, 7);
+          spawnFloatText(mx, my - fused.radius - 10, `⚡ ${fused.name || 'FUSED SUPER-SHIP'}`, '#fde047', 14, 1.0);
+        }
+        swapPop(fusionLinks, i);
+      }
+    }
+  }
+
+  /* =========================================================
+     9. PLAYER DASH, WEAPONS & PERK ABILITIES
      ========================================================= */
   function triggerDash() {
     if (!player || state !== 'playing' || player.dashTimer > 0) return;
@@ -924,7 +1859,6 @@ export function createGameEngine(canvas, callbacks = {}) {
     player.vy = dirY * effSpeed * 2.9;
     spawnBurst(originX, originY, playerCustom.colors.glow, 14, 185);
 
-    // Phantom Dash Decoy perk
     if (player.decoyLevel > 0) {
       const dur = 3.2 + (player.decoyLevel - 1) * 0.5;
       activeDecoy = {
@@ -939,7 +1873,6 @@ export function createGameEngine(canvas, callbacks = {}) {
       spawnShockwave(originX, originY, 64, '#38bdf8', 0.32);
     }
 
-    // EMP Afterburner perk
     if (player.empDashLevel > 0) {
       const radius = 128 + player.empDashLevel * 28;
       const dmg = Math.round((34 + player.empDashLevel * 18) * player.damageMult);
@@ -958,6 +1891,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
+    triggerAiProcs('onDash', originX, originY, null);
     emitHud(true);
   }
 
@@ -1001,6 +1935,7 @@ export function createGameEngine(canvas, callbacks = {}) {
         hitSet: new Set()
       });
     }
+    player.muzzleFlash = 1.0;
     SFX.shoot?.(player.spec.weaponType);
     return true;
   }
@@ -1128,7 +2063,8 @@ export function createGameEngine(canvas, callbacks = {}) {
           y1: curr.y,
           x2: next.x,
           y2: next.y,
-          life: 0.16
+          life: 0.16,
+          color: '#38bdf8'
         });
       }
       damageEnemy(next, arcDmg, false, '#7dd3fc', true);
@@ -1137,17 +2073,34 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   /* =========================================================
-     8. DAMAGE, KILLS, LOOT & TACTICAL PICKUPS
+     10. DAMAGE, KILLS, LOOT, VAULTS & TACTICAL PICKUPS
      ========================================================= */
   function damageEnemy(en, dmg, isCrit = false, textColor = null, fromChain = false) {
     if (!en || en.hp <= 0) return;
-    en.hp -= dmg;
+
+    // Respect AI-evolved / Fused energy shield absorption before hull HP
+    let remainingDmg = dmg;
+    if (en.shieldHp && en.shieldHp > 0) {
+      const absorbed = Math.min(en.shieldHp, remainingDmg);
+      en.shieldHp -= absorbed;
+      remainingDmg -= absorbed;
+      if (en.shieldHp <= 0) {
+        spawnShockwave(en.x, en.y, en.radius * 1.9, '#38bdf8', 0.25);
+      }
+      if (remainingDmg <= 0) {
+        en.hitFlash = 0.09;
+        spawnFloatText(en.x, en.y - en.radius, `SHD -${absorbed}`, '#67e8f9', 11, 0.45);
+        return;
+      }
+    }
+
+    en.hp -= remainingDmg;
     en.hitFlash = 0.11;
 
     spawnFloatText(
       en.x + (Math.random() - 0.5) * 14,
       en.y - en.radius,
-      isCrit ? `${dmg}!` : `${dmg}`,
+      isCrit ? `${remainingDmg}!` : `${remainingDmg}`,
       textColor || (isCrit ? '#fde047' : '#e2e8f0'),
       isCrit ? 15 : 12,
       0.52
@@ -1156,8 +2109,12 @@ export function createGameEngine(canvas, callbacks = {}) {
     if (!fromChain && player && player.lightningLevel > 0) {
       const chance = 0.23 + player.lightningLevel * 0.12;
       if (Math.random() < chance) {
-        triggerChainLightning(en, dmg);
+        triggerChainLightning(en, remainingDmg);
       }
+    }
+
+    if (!fromChain && isCrit) {
+      triggerAiProcs('onCrit', en.x, en.y, en);
     }
 
     if (en.hp <= 0) {
@@ -1172,7 +2129,6 @@ export function createGameEngine(canvas, callbacks = {}) {
     const mult = Math.min(5, 1 + Math.floor(combo / 8));
     score += Math.round((en.score || 50) * mult);
 
-    // Blood Reactor vampiric heal on kill
     if (player && player.vampOnKill > 0 && player.hp < player.maxHp) {
       const prevHp = player.hp;
       player.hp = Math.min(player.maxHp, player.hp + player.vampOnKill);
@@ -1181,11 +2137,18 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    spawnBurst(en.x, en.y, en.color || '#fb7185', en.isBoss ? 44 : 12, en.isBoss ? 275 : 145);
-    SFX.explode?.(!!en.isBoss);
+    // Multi-stage realistic-leaning explosion!
+    const isBig = !!en.isBoss || !!en.isFused;
+    const expScale = en.isBoss ? 2.5 : en.isFused ? 1.75 : clamp((en.radius || 16) / 16, 0.8, 1.45);
+    spawnExplosion(en.x, en.y, expScale, en.color || '#f97316', isBig);
+    SFX.explode?.(isBig);
+
+    triggerAiProcs('onKill', en.x, en.y, en);
+
+    const distBonus = currentSectorInfo.distBonus || 1.0;
 
     if (en.isBoss) {
-      screenShake = 16;
+      screenShake = 18;
       bossesDefeatedThisRun += 1;
       if (activeBoss === en) activeBoss = null;
       emitBanner('BOSS ELIMINATED! +CREDIT HAUL', 'pickup');
@@ -1197,7 +2160,7 @@ export function createGameEngine(canvas, callbacks = {}) {
           x: en.x + Math.cos(a) * 30,
           y: en.y + Math.sin(a) * 30,
           kind: 'credit',
-          value: 15,
+          value: Math.round(15 * distBonus),
           radius: 10,
           color: '#fde047',
           magnetized: false
@@ -1216,7 +2179,6 @@ export function createGameEngine(canvas, callbacks = {}) {
           magnetized: false
         });
       }
-      // Guaranteed repair crate + random tactical pickup on boss kill
       spawnTacticalPickup('repair', en.x - 24, en.y);
       const bonusId = Math.random() < 0.45 ? 'magnet' : Math.random() < 0.78 ? 'frenzy' : 'nuke';
       spawnTacticalPickup(bonusId, en.x + 24, en.y);
@@ -1224,16 +2186,16 @@ export function createGameEngine(canvas, callbacks = {}) {
       return;
     }
 
-    // Splitter spawns mini-drones
-    if (en.splits) {
-      const splitCount = en.splitCount || 3;
+    // Splitter / Split mutation / Apex Hybrid spawns mini-drones
+    const shouldSplit = en.splits || (Array.isArray(en.mutations) && en.mutations.includes('split'));
+    if (shouldSplit) {
+      const splitCount = en.splitCount || 2;
       for (let i = 0; i < splitCount; i++) {
         const a = (i * Math.PI * 2) / splitCount + Math.random() * 0.4;
         spawnMinionAt('mini', en.x + Math.cos(a) * 18, en.y + Math.sin(a) * 18);
       }
     }
 
-    // XP shard drop
     const xpVal = en.xp || 14;
     spawnGem({
       x: en.x,
@@ -1245,22 +2207,21 @@ export function createGameEngine(canvas, callbacks = {}) {
       magnetized: false
     });
 
-    // Credit coin chance
     if (Math.random() < (en.creditChance || 0.06)) {
+      const baseCred = en.creditBonus ? en.creditBonus : en.type === 'cruiser' ? 12 : 6;
       spawnGem({
         x: en.x + (Math.random() - 0.5) * 16,
         y: en.y + (Math.random() - 0.5) * 16,
         kind: 'credit',
-        value: en.type === 'cruiser' ? 12 : 6,
+        value: Math.max(1, Math.round(baseCred * distBonus)),
         radius: 9.5,
         color: '#fde047',
         magnetized: false
       });
     }
 
-    // Elite / Heavy enemies can drop Tactical Pickups
-    const isEliteType = en.type === 'cruiser' || en.type === 'sniper' || en.type === 'lancer';
-    if (isEliteType && Math.random() < 0.085) {
+    const isEliteType = en.isFused || en.isAiEvolved || en.type === 'cruiser' || en.type === 'sniper' || en.type === 'lancer';
+    if (isEliteType && Math.random() < (en.isFused ? 0.35 : 0.085)) {
       spawnTacticalPickup(pickRandomTacticalPickupId(), en.x + 12, en.y - 10);
     } else if (player && player.hp < player.maxHp * 0.82 && Math.random() < 0.024) {
       spawnGem({
@@ -1270,6 +2231,78 @@ export function createGameEngine(canvas, callbacks = {}) {
         value: Math.round(player.maxHp * 0.22),
         radius: 10.5,
         color: '#4ade80',
+        magnetized: false
+      });
+    }
+  }
+
+  function crackSupplyVault(vault) {
+    vault.captured = true;
+    capturedSectors.add(vault.key);
+    SFX.beaconCapture?.();
+    screenShake = Math.max(screenShake, 10);
+    spawnShockwave(vault.x, vault.y, 175, '#fde047', 0.5);
+    spawnShockwave(vault.x, vault.y, 120, '#38bdf8', 0.38);
+    spawnBurst(vault.x, vault.y, '#fde047', 22, 220);
+    emitBanner('✦ SUPPLY VAULT CRACKED — LOOT SHOWER!', 'pickup');
+    spawnFloatText(vault.x, vault.y - 26, 'VAULT UNLOCKED!', '#fde047', 16, 1.0);
+
+    const distBonus = currentSectorInfo.distBonus || 1.0;
+    const coinCount = 6 + Math.min(4, Math.floor(distBonus * 2));
+    for (let i = 0; i < coinCount; i++) {
+      const a = (i / coinCount) * Math.PI * 2;
+      const r = 24 + Math.random() * 34;
+      spawnGem({
+        x: vault.x + Math.cos(a) * r,
+        y: vault.y + Math.sin(a) * r,
+        kind: 'credit',
+        value: Math.round(10 * distBonus),
+        radius: 10,
+        color: '#fde047',
+        magnetized: false
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      spawnGem({
+        x: vault.x + Math.cos(a) * 32,
+        y: vault.y + Math.sin(a) * 32,
+        kind: 'xp',
+        value: 52 + wave * 8,
+        radius: 11,
+        color: '#34d399',
+        magnetized: false
+      });
+    }
+    spawnTacticalPickup(pickRandomTacticalPickupId(), vault.x, vault.y);
+    score += Math.round(250 * distBonus);
+    emitHud(true);
+  }
+
+  function destroyAsteroid(ast) {
+    destroyedAsteroids.add(ast.id);
+    SFX.explode?.(false);
+    spawnExplosion(ast.x, ast.y, clamp(ast.radius / 22, 0.9, 1.5), '#f59e0b', false, true);
+    screenShake = Math.max(screenShake, 4.5);
+
+    const distBonus = currentSectorInfo.distBonus || 1.0;
+    spawnGem({
+      x: ast.x,
+      y: ast.y,
+      kind: 'xp',
+      value: Math.round((20 + wave * 3) * distBonus),
+      radius: 9.5,
+      color: '#22d3ee',
+      magnetized: false
+    });
+    if (Math.random() < 0.65) {
+      spawnGem({
+        x: ast.x + (Math.random() - 0.5) * 18,
+        y: ast.y + (Math.random() - 0.5) * 18,
+        kind: 'credit',
+        value: Math.round(7 * distBonus),
+        radius: 9.5,
+        color: '#fde047',
         magnetized: false
       });
     }
@@ -1300,11 +2333,10 @@ export function createGameEngine(canvas, callbacks = {}) {
       const nukeR = 460;
       const nukeR2 = nukeR * nukeR;
       const dmg = Math.round((195 + wave * 36) * player.damageMult);
+      spawnExplosion(player.x, player.y, 2.2, '#f43f5e', true);
       spawnShockwave(player.x, player.y, nukeR, '#f43f5e', 0.55);
-      spawnShockwave(player.x, player.y, nukeR * 0.65, '#fde047', 0.4);
       screenShake = Math.max(screenShake, 15);
 
-      // Vaporize enemy bullets in range
       for (let i = enemyBullets.length - 1; i >= 0; i--) {
         const b = enemyBullets[i];
         const dx = b.x - player.x;
@@ -1313,7 +2345,6 @@ export function createGameEngine(canvas, callbacks = {}) {
           swapPop(enemyBullets, i);
         }
       }
-      // Blast all enemies in range
       const hits = spatialHash.queryRadius(player.x, player.y, nukeR + 50, queryScratch);
       for (let i = 0; i < hits.length; i++) {
         const en = hits[i];
@@ -1344,13 +2375,11 @@ export function createGameEngine(canvas, callbacks = {}) {
       Math.round(rawDmg * (player.damageTakenMult || 1) * (1 - (player.armor || 0)))
     );
 
-    // Aegis Energy Shield absorbs hits first!
     if (player.shieldMax > 0 && player.shieldHp > 0) {
       player.shieldHp -= dmg;
       player.invuln = 0.5;
       player.hitFlash = 0.16;
       if (player.shieldHp <= 0) {
-        // Shield shattered — shield-gate prevents hull overflow & unleashes defensive pulse!
         player.shieldHp = 0;
         player.shieldRechargeTimer = player.shieldCd;
         SFX.shieldBreak?.();
@@ -1361,14 +2390,12 @@ export function createGameEngine(canvas, callbacks = {}) {
         spawnBurst(player.x, player.y, '#67e8f9', 18, 210);
         spawnFloatText(player.x, player.y - 24, 'SHIELD BURST!', '#67e8f9', 14, 0.8);
 
-        // Clear enemy bullets within defensive pulse
         for (let i = enemyBullets.length - 1; i >= 0; i--) {
           const b = enemyBullets[i];
           const dx = b.x - player.x;
           const dy = b.y - player.y;
           if (dx * dx + dy * dy <= pulseR2) swapPop(enemyBullets, i);
         }
-        // Knockback & shock nearby enemies
         const hits = spatialHash.queryRadius(player.x, player.y, pulseR + 40, queryScratch);
         const burstDmg = Math.round((30 + player.shieldMax * 0.45) * player.damageMult);
         for (let i = 0; i < hits.length; i++) {
@@ -1380,8 +2407,8 @@ export function createGameEngine(canvas, callbacks = {}) {
             damageEnemy(en, burstDmg, false, '#67e8f9', true);
             if (!en.isBoss) {
               const d = Math.sqrt(dSq);
-              en.x = clamp(en.x + (dx / d) * 60, -HALF_WORLD + en.radius, HALF_WORLD - en.radius);
-              en.y = clamp(en.y + (dy / d) * 60, -HALF_WORLD + en.radius, HALF_WORLD - en.radius);
+              en.x += (dx / d) * 60;
+              en.y += (dy / d) * 60;
             }
           }
         }
@@ -1405,6 +2432,9 @@ export function createGameEngine(canvas, callbacks = {}) {
 
     if (player.hp <= 0) {
       player.hp = 0;
+      player._destroyed = true;
+      spawnExplosion(player.x, player.y, 2.3, '#f97316', true);
+      SFX.explode?.(true);
       endRun();
     } else {
       emitHud(true);
@@ -1412,12 +2442,87 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   /* =========================================================
-     9. SIMULATION TICK
+     11. VISUAL EFFECT POOL UPDATER (USED IN PLAY & SELF-DESTRUCT)
+     ========================================================= */
+  function updateVisualPools(dt) {
+    const drag = Math.pow(0.94, dt * 60);
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        swapPop(particles, i);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= drag;
+      p.vy *= drag;
+    }
+
+    for (let i = explosionPuffs.length - 1; i >= 0; i--) {
+      const f = explosionPuffs[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        swapPop(explosionPuffs, i);
+        continue;
+      }
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vx *= drag;
+      f.vy *= drag;
+      f.rot += f.vrot * dt;
+    }
+
+    for (let i = debrisShards.length - 1; i >= 0; i--) {
+      const d = debrisShards[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        swapPop(debrisShards, i);
+        continue;
+      }
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.vx *= drag;
+      d.vy *= drag;
+      d.rot += d.vrot * dt;
+    }
+
+    for (let i = floatTexts.length - 1; i >= 0; i--) {
+      const t = floatTexts[i];
+      t.life -= dt;
+      if (t.life <= 0) {
+        swapPop(floatTexts, i);
+        continue;
+      }
+      t.y += t.vy * dt;
+    }
+
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const s = shockwaves[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        swapPop(shockwaves, i);
+        continue;
+      }
+      const pct = 1 - s.life / s.maxLife;
+      s.r = s.maxR * pct;
+    }
+
+    for (let i = lightningArcs.length - 1; i >= 0; i--) {
+      lightningArcs[i].life -= dt;
+      if (lightningArcs[i].life <= 0) swapPop(lightningArcs, i);
+    }
+  }
+
+  /* =========================================================
+     12. SIMULATION TICK
      ========================================================= */
   function updateGame(dt) {
     gameTime += dt;
     waveTimer += dt;
     hudSyncTimer -= dt;
+    if (sectorBannerCd > 0) sectorBannerCd -= dt;
 
     const prevFrenzy = frenzyTimer > 0;
     if (frenzyTimer > 0) {
@@ -1439,9 +2544,15 @@ export function createGameEngine(canvas, callbacks = {}) {
       score += wave * 120;
       if (wave % 3 === 0) {
         spawnBossForWave();
+      } else if (wave % 2 === 0) {
+        triggerAiEnemyEvolution();
       } else {
         emitBanner(`WAVE ${wave} — HOSTILES INTENSIFY`, 'normal');
         SFX.powerup?.();
+      }
+      // Also evolve on multiples of 6 (both boss & AI evolution)
+      if (wave % 6 === 0) {
+        triggerAiEnemyEvolution();
       }
       emitHud(true);
     }
@@ -1459,16 +2570,16 @@ export function createGameEngine(canvas, callbacks = {}) {
       );
     }
 
-    // Enemy spawn cadence
+    // Harder Late-Game Adaptive Enemy Spawn Cadence
     spawnTimer -= dt;
-    const maxEnemies = Math.min(76, 16 + wave * 6);
+    const maxEnemies = Math.min(86, 16 + wave * 7 + Math.floor((player.level - 1) * 1.5));
     if (spawnTimer <= 0 && enemies.length < maxEnemies) {
-      const batch = wave >= 6 ? 3 : wave >= 3 ? 2 : 1;
+      const batch = wave >= 7 ? 4 : wave >= 5 ? 3 : wave >= 3 ? 2 : 1;
       for (let i = 0; i < batch; i++) spawnWaveEnemy();
-      spawnTimer = Math.max(0.32, 1.25 - wave * 0.085);
+      spawnTimer = Math.max(0.24, 1.18 - wave * 0.085 - (player.level - 1) * 0.012);
     }
 
-    // Rebuild Spatial Hash Grid for live enemies (O(N), zero GC)
+    // Rebuild Infinite-Coordinate Spatial Hash Grid for live enemies
     spatialHash.clear();
     for (let i = 0; i < enemies.length; i++) {
       if (enemies[i].hp > 0) spatialHash.insert(enemies[i]);
@@ -1494,8 +2605,8 @@ export function createGameEngine(canvas, callbacks = {}) {
     }
     if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
     if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt);
+    if (player.muzzleFlash > 0) player.muzzleFlash = Math.max(0, player.muzzleFlash - dt * 11);
 
-    // Hull regeneration & Blood Reactor continuous drain
     if (player.regen > 0 && player.hp < player.maxHp) {
       player.hp = Math.min(player.maxHp, player.hp + player.regen * dt);
     }
@@ -1518,7 +2629,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    // Player velocity & movement
+    // Player velocity & TRUE INFINITE OPEN-WORLD movement (ZERO walls!)
     const frenzySpeedMult = frenzyTimer > 0 ? 1.25 : 1;
     const effSpeed = player.speed * player.speedMult * frenzySpeedMult;
 
@@ -1535,8 +2646,79 @@ export function createGameEngine(canvas, callbacks = {}) {
       player.vy += (targetVy - player.vy) * blend;
     }
 
-    player.x = clamp(player.x + player.vx * dt, -HALF_WORLD + 24, HALF_WORLD - 24);
-    player.y = clamp(player.y + player.vy * dt, -HALF_WORLD + 24, HALF_WORLD - 24);
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Sync deterministic 3x3 Open-World Sectors around player
+    syncActiveSectors(player.x, player.y);
+
+    // Anti-Camping Orbital Artillery Tracker (past Wave 2)
+    const campDx = player.x - campAnchorX;
+    const campDy = player.y - campAnchorY;
+    if (campDx * campDx + campDy * campDy > 130 * 130) {
+      campAnchorX = player.x;
+      campAnchorY = player.y;
+      campTimer = Math.max(0, campTimer - dt * 2.2);
+    } else {
+      campTimer += dt;
+    }
+    campingScore = clamp(campTimer / 3.5, 0, 1);
+
+    if (wave >= 2 && campTimer >= 3.5) {
+      campTimer = 1.45;
+      SFX.orbitalWarning?.();
+      const strikeR = 76 + Math.min(34, wave * 3);
+      const strikeDmg = Math.round(24 + wave * 4.5);
+      spawnHazardZone(player.x + player.vx * 0.25, player.y + player.vy * 0.25, strikeR, 1.25, strikeDmg, '#f43f5e');
+      if (wave >= 4) {
+        const a = Math.random() * Math.PI * 2;
+        spawnHazardZone(
+          player.x + Math.cos(a) * 115,
+          player.y + Math.sin(a) * 115,
+          strikeR * 0.85,
+          1.45,
+          strikeDmg,
+          '#fb7185'
+        );
+      }
+      spawnFloatText(player.x, player.y - 34, '⚠ ORBITAL LOCK — MOVE!', '#fb7185', 14, 0.9);
+    }
+
+    // Update Open-World POIs (Supply Vaults & Destructible Asteroids)
+    for (const sec of activeSectors.values()) {
+      const vault = sec.vault;
+      if (vault && !vault.captured) {
+        vault.pulse += dt * 3.2;
+        const dx = player.x - vault.x;
+        const dy = player.y - vault.y;
+        if (dx * dx + dy * dy <= vault.radius * vault.radius) {
+          vault.progress += dt;
+          if (vault.progress >= vault.captureTime) {
+            crackSupplyVault(vault);
+          }
+        } else if (vault.progress > 0) {
+          vault.progress = Math.max(0, vault.progress - dt * 0.35);
+        }
+      }
+
+      for (let aIdx = sec.asteroids.length - 1; aIdx >= 0; aIdx--) {
+        const ast = sec.asteroids[aIdx];
+        ast.rot += ast.rotSpeed * dt;
+        if (ast.hitFlash > 0) ast.hitFlash -= dt;
+
+        // Soft elastic deflection if player bumps into asteroid
+        const dx = player.x - ast.x;
+        const dy = player.y - ast.y;
+        const minR = player.radius + ast.radius;
+        const dSq = dx * dx + dy * dy;
+        if (dSq > 0.01 && dSq < minR * minR) {
+          const d = Math.sqrt(dSq);
+          const overlap = minR - d;
+          player.x += (dx / d) * overlap;
+          player.y += (dy / d) * overlap;
+        }
+      }
+    }
 
     if (player.vx * player.vx + player.vy * player.vy > 144) {
       const targetAngle = Math.atan2(player.vy, player.vx);
@@ -1545,7 +2727,6 @@ export function createGameEngine(canvas, callbacks = {}) {
       while (diff < -Math.PI) diff += Math.PI * 2;
       player.angle += diff * Math.min(1, 14 * dt);
 
-      // Subtle engine trail particles (skipped in lowFxMode for max mobile FPS)
       if (!lowFxMode && Math.random() < 0.45 && particles.length < particleCap() - 12) {
         const cosA = Math.cos(player.angle);
         const sinA = Math.sin(player.angle);
@@ -1562,22 +2743,45 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
+    // Trailing dark damage smoke puffs when player HP < 35%!
+    if (player.hp / Math.max(1, player.maxHp) < 0.35) {
+      damageSmokeTimer -= dt;
+      if (damageSmokeTimer <= 0) {
+        damageSmokeTimer = lowFxMode ? 0.22 : 0.11;
+        const cosA = Math.cos(player.angle);
+        const sinA = Math.sin(player.angle);
+        spawnDamageSmoke(player.x - cosA * 10, player.y - sinA * 10, -cosA * 32, -sinA * 32);
+      }
+    }
+
     // Fade dash afterimages
     for (let i = player.afterimages.length - 1; i >= 0; i--) {
       player.afterimages[i].alpha -= dt * 2.6;
       if (player.afterimages[i].alpha <= 0) swapPop(player.afterimages, i);
     }
 
+    // Tick AI Perk Procs cooldowns & periodic procs
+    if (Array.isArray(player.aiProcs) && player.aiProcs.length > 0) {
+      for (let i = 0; i < player.aiProcs.length; i++) {
+        const proc = player.aiProcs[i];
+        if (!proc) continue;
+        if ((proc.timer || 0) > 0) proc.timer = Math.max(0, proc.timer - dt);
+        if (proc.trigger === 'periodic' && (proc.timer || 0) <= 0) {
+          proc.timer = Math.max(0.5, proc.cooldown || 3.5);
+          executeAiProcEffect(proc, player.x, player.y, null);
+        }
+      }
+    }
+
     // Update Phantom Dash Decoy
     if (activeDecoy) {
       activeDecoy.life -= dt;
       if (activeDecoy.life <= 0) {
-        // Detonate holographic decoy!
         const dx0 = activeDecoy.x;
         const dy0 = activeDecoy.y;
         const br = activeDecoy.blastRadius;
+        spawnExplosion(dx0, dy0, 1.45, '#38bdf8', false);
         spawnShockwave(dx0, dy0, br, '#38bdf8', 0.42);
-        spawnBurst(dx0, dy0, '#67e8f9', 22, 220);
         SFX.explode?.(false);
         screenShake = Math.max(screenShake, 8);
         const hits = spatialHash.queryRadius(dx0, dy0, br + 48, queryScratch);
@@ -1632,7 +2836,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    // Orbital Sweep Laser (continuous rotating neon beams, ticks every 0.18s)
+    // Orbital Sweep Laser
     if (player.laserSweepLevel > 0) {
       const beamCount = Math.min(4, player.laserSweepLevel);
       const beamLen = 135 + player.laserSweepLevel * 34;
@@ -1692,8 +2896,8 @@ export function createGameEngine(canvas, callbacks = {}) {
         }
       }
       if (triggered) {
+        spawnExplosion(m.x, m.y, 1.25, '#38bdf8', false);
         spawnShockwave(m.x, m.y, m.blastR, '#38bdf8', 0.36);
-        spawnBurst(m.x, m.y, '#7dd3fc', 16, 200);
         SFX.explode?.(false);
         const blastHits = spatialHash.queryRadius(m.x, m.y, m.blastR + 48, queryScratch2);
         for (let k = 0; k < blastHits.length; k++) {
@@ -1723,8 +2927,8 @@ export function createGameEngine(canvas, callbacks = {}) {
       bh.spin += dt * 4.5;
       if (bh.travelTimer > 0) {
         bh.travelTimer -= dt;
-        bh.x = clamp(bh.x + bh.vx * dt, -HALF_WORLD + 60, HALF_WORLD - 60);
-        bh.y = clamp(bh.y + bh.vy * dt, -HALF_WORLD + 60, HALF_WORLD - 60);
+        bh.x += bh.vx * dt;
+        bh.y += bh.vy * dt;
       } else {
         bh.life -= dt;
         if (bh.life <= 0) {
@@ -1747,8 +2951,8 @@ export function createGameEngine(canvas, callbacks = {}) {
         if (dSq > 1 && dSq <= pullR2) {
           const d = Math.sqrt(dSq);
           const pullStrength = (en.isBoss ? 55 : 220 + player.blackHoleLevel * 38) * (1 - d / (bh.pullRadius * 1.15));
-          en.x = clamp(en.x + (dx / d) * pullStrength * dt, -HALF_WORLD + en.radius, HALF_WORLD - en.radius);
-          en.y = clamp(en.y + (dy / d) * pullStrength * dt, -HALF_WORLD + en.radius, HALF_WORLD - en.radius);
+          en.x += (dx / d) * pullStrength * dt;
+          en.y += (dy / d) * pullStrength * dt;
           if (doTick) {
             damageEnemy(en, bh.dmg, false, '#c084fc');
           }
@@ -1806,7 +3010,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    // Orbital Saw Drones (using Spatial Hash for hits!)
+    // Orbital Saw Drones
     if (player.droneCount > 0) {
       player.droneAngle += dt * (2.6 + player.droneDmgMult * 0.35);
       const orbitR = 58;
@@ -1829,7 +3033,6 @@ export function createGameEngine(canvas, callbacks = {}) {
             spawnBurst(dx, dy, '#67e8f9', 4, 80);
           }
         }
-        // Intercept enemy bullets
         for (let eb = enemyBullets.length - 1; eb >= 0; eb--) {
           const b = enemyBullets[eb];
           const bx = b.x - dx;
@@ -1843,7 +3046,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    // Update Player Bullets (using Spatial Hash + swap-and-pop!)
+    // Update Player Bullets (enemies + destructible asteroids!)
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       b.life -= dt;
@@ -1870,7 +3073,7 @@ export function createGameEngine(canvas, callbacks = {}) {
             vx: 0,
             vy: 0,
             r: 2.1,
-            color: '#f472b6',
+            color: b.color || '#f472b6',
             life: 0.14,
             maxLife: 0.14
           });
@@ -1881,6 +3084,8 @@ export function createGameEngine(canvas, callbacks = {}) {
       b.y += b.vy * dt;
 
       let remove = false;
+
+      // Check enemy hits via Spatial Hash
       const nearby = spatialHash.queryRadius(b.x, b.y, b.radius + 48, queryScratch);
       for (let k = 0; k < nearby.length; k++) {
         const en = nearby[k];
@@ -1929,20 +3134,53 @@ export function createGameEngine(canvas, callbacks = {}) {
         }
       }
 
+      // Check destructible Space Asteroids
+      if (!remove) {
+        const bSec = getSectorCoords(b.x, b.y);
+        const sec = activeSectors.get(`${bSec.sx},${bSec.sy}`);
+        if (sec && sec.asteroids.length > 0) {
+          for (let aIdx = sec.asteroids.length - 1; aIdx >= 0; aIdx--) {
+            const ast = sec.asteroids[aIdx];
+            const dx = ast.x - b.x;
+            const dy = ast.y - b.y;
+            const hitR = ast.radius + b.radius;
+            if (dx * dx + dy * dy <= hitR * hitR) {
+              ast.hp -= b.dmg;
+              ast.hitFlash = 0.09;
+              spawnBurst(b.x, b.y, '#94a3b8', 3, 90);
+              if (ast.hp <= 0) {
+                destroyAsteroid(ast);
+                swapPop(sec.asteroids, aIdx);
+              }
+              if (b.pierce > 0) {
+                b.pierce -= 1;
+              } else {
+                remove = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+
       if (remove) swapPop(bullets, i);
     }
 
-    // Update Enemies via enemies.js behavior module
+    // Update Enemies (with halfWorld: Infinity + spawnHazardZone!)
     const enemyHelpers = {
       spawnEnemyBullet: (b) => {
-        if (enemyBullets.length < 180) enemyBullets.push(b);
+        if (enemyBullets.length < 200) enemyBullets.push(b);
       },
       spawnMinion: spawnMinionAt,
       spawnShockwave: (x, y, maxR, color) => spawnShockwave(x, y, maxR, color, 0.42),
+      spawnHazardZone: (x, y, radius, delay, dmg, color) => {
+        SFX.orbitalWarning?.();
+        spawnHazardZone(x, y, radius || 72, delay || 1.25, dmg || 22, color || '#f43f5e');
+      },
       damagePlayer,
       onBossLaser: () => SFX.bossLaser?.(),
       enemySpeedMult: player.enemySpeedMult || 1,
-      halfWorld: HALF_WORLD,
+      halfWorld: Infinity,
       gameTime,
       tauntTarget: activeDecoy || player
     };
@@ -1960,29 +3198,50 @@ export function createGameEngine(canvas, callbacks = {}) {
 
       updateEnemyBehavior(en, dt, player, enemyHelpers);
 
-      // Direct body collision with player
+      // Smart Off-Screen Enemy Repositioning in Infinite Space (> 1350px behind player)
       const dx = player.x - en.x;
       const dy = player.y - en.y;
-      const colR = en.radius + player.radius - 2;
       const dSq = dx * dx + dy * dy;
+      if (!en.isBoss && dSq > ENEMY_REPOSITION_DIST_SQ) {
+        en._fusing = false;
+        if (enemies.length > maxEnemies * 0.85) {
+          swapPop(enemies, i);
+          continue;
+        }
+        // Reposition cleanly ahead/around the player's perimeter so action stays intense!
+        const travelAngle =
+          player.vx * player.vx + player.vy * player.vy > 400
+            ? Math.atan2(player.vy, player.vx) + (Math.random() - 0.5) * 1.9
+            : Math.random() * Math.PI * 2;
+        const repoDist = Math.max(viewW, viewH) * 0.58 + 90 + Math.random() * 140;
+        en.x = player.x + Math.cos(travelAngle) * repoDist;
+        en.y = player.y + Math.sin(travelAngle) * repoDist;
+        continue;
+      }
+
+      // Direct body collision with player
+      const colR = en.radius + player.radius - 2;
       if (dSq < colR * colR) {
         damagePlayer(en.dmg || 14);
         if (!en.isBoss && dSq > 0.01) {
           const d = Math.sqrt(dSq);
-          en.x = clamp(en.x - (dx / d) * 26, -HALF_WORLD + en.radius, HALF_WORLD - en.radius);
-          en.y = clamp(en.y - (dy / d) * 26, -HALF_WORLD + en.radius, HALF_WORLD - en.radius);
+          en.x -= (dx / d) * 26;
+          en.y -= (dy / d) * 26;
         }
       }
     }
 
-    // O(1)-per-enemy soft separation using Spatial Hash Grid!
+    // Swarm Fusion update (after enemy movement so tethers pull cleanly)
+    updateFusionLinks(dt);
+
+    // O(1)-per-enemy soft separation using Infinite Spatial Hash Grid
     for (let i = 0; i < enemies.length; i++) {
       const a = enemies[i];
-      if (a.isBoss || a.hp <= 0) continue;
+      if (a.isBoss || a.hp <= 0 || a._fusing) continue;
       const neighbors = spatialHash.queryRadius(a.x, a.y, a.radius + 32, queryScratch);
       for (let k = 0; k < neighbors.length; k++) {
         const b = neighbors[k];
-        if (b === a || b.hp <= 0) continue;
+        if (b === a || b.hp <= 0 || b._fusing) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const minD = a.radius + b.radius;
@@ -1992,17 +3251,35 @@ export function createGameEngine(canvas, callbacks = {}) {
           const push = (minD - d) * 0.24;
           const nx = dx / d;
           const ny = dy / d;
-          a.x = clamp(a.x - nx * push, -HALF_WORLD + a.radius, HALF_WORLD - a.radius);
-          a.y = clamp(a.y - ny * push, -HALF_WORLD + a.radius, HALF_WORLD - a.radius);
+          a.x -= nx * push;
+          a.y -= ny * push;
           if (!b.isBoss) {
-            b.x = clamp(b.x + nx * push, -HALF_WORLD + b.radius, HALF_WORLD - b.radius);
-            b.y = clamp(b.y + ny * push, -HALF_WORLD + b.radius, HALF_WORLD - b.radius);
+            b.x += nx * push;
+            b.y += ny * push;
           }
         }
       }
     }
 
-    // Update Enemy Bullets (squared distance + swap-and-pop)
+    // Update Hazard Zones (Orbital Strikes & Mortar Artillery)
+    for (let i = hazardZones.length - 1; i >= 0; i--) {
+      const z = hazardZones[i];
+      z.delay -= dt;
+      if (z.delay <= 0) {
+        spawnExplosion(z.x, z.y, clamp(z.radius / 52, 1.0, 2.2), z.color || '#f43f5e', true);
+        SFX.explode?.(true);
+        screenShake = Math.max(screenShake, 10);
+        const dx = player.x - z.x;
+        const dy = player.y - z.y;
+        const hitR = z.radius + player.radius * 0.55;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          damagePlayer(z.dmg || 26);
+        }
+        swapPop(hazardZones, i);
+      }
+    }
+
+    // Update Enemy Bullets (including asteroid cover collisions!)
     for (let i = enemyBullets.length - 1; i >= 0; i--) {
       const b = enemyBullets[i];
       b.life -= dt;
@@ -2012,6 +3289,35 @@ export function createGameEngine(canvas, callbacks = {}) {
         swapPop(enemyBullets, i);
         continue;
       }
+
+      // Asteroids absorb enemy shots!
+      let blocked = false;
+      const bSec = getSectorCoords(b.x, b.y);
+      const sec = activeSectors.get(`${bSec.sx},${bSec.sy}`);
+      if (sec && sec.asteroids.length > 0) {
+        for (let aIdx = sec.asteroids.length - 1; aIdx >= 0; aIdx--) {
+          const ast = sec.asteroids[aIdx];
+          const adx = ast.x - b.x;
+          const ady = ast.y - b.y;
+          const hitR = ast.radius + (b.radius || 5);
+          if (adx * adx + ady * ady <= hitR * hitR) {
+            ast.hp -= (b.dmg || 10) * 0.5;
+            ast.hitFlash = 0.08;
+            spawnBurst(b.x, b.y, b.color || '#fb7185', 3, 75);
+            if (ast.hp <= 0) {
+              destroyAsteroid(ast);
+              swapPop(sec.asteroids, aIdx);
+            }
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) {
+        swapPop(enemyBullets, i);
+        continue;
+      }
+
       const dx = b.x - player.x;
       const dy = b.y - player.y;
       const hitR = (b.radius || 5) + player.radius - 2;
@@ -2021,7 +3327,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    // Update Collectibles & Tactical Pickups (squared distance + magnet storm + swap-and-pop)
+    // Update Collectibles & Tactical Pickups
     const magnetR = player.magnet;
     const magnetR2 = magnetR * magnetR;
     for (let i = gems.length - 1; i >= 0; i--) {
@@ -2029,8 +3335,14 @@ export function createGameEngine(canvas, callbacks = {}) {
       const dx = player.x - g.x;
       const dy = player.y - g.y;
       const dSq = dx * dx + dy * dy;
-      const collectR = player.radius + g.radius + 8;
 
+      // Cleanly prune abandoned distant gems far away in open space (> 2600px)
+      if (!g.magnetized && g.kind === 'xp' && dSq > 2600 * 2600) {
+        swapPop(gems, i);
+        continue;
+      }
+
+      const collectR = player.radius + g.radius + 8;
       if (dSq < collectR * collectR) {
         if (g.kind === 'xp') {
           SFX.xp?.();
@@ -2061,57 +3373,83 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
     }
 
-    // Update Particles, Float Texts, Shockwaves, Lightning Arcs (swap-and-pop)
-    const drag = Math.pow(0.94, dt * 60);
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.life -= dt;
-      if (p.life <= 0) {
-        swapPop(particles, i);
-        continue;
-      }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= drag;
-      p.vy *= drag;
-    }
-
-    for (let i = floatTexts.length - 1; i >= 0; i--) {
-      const t = floatTexts[i];
-      t.life -= dt;
-      if (t.life <= 0) {
-        swapPop(floatTexts, i);
-        continue;
-      }
-      t.y += t.vy * dt;
-    }
-
-    for (let i = shockwaves.length - 1; i >= 0; i--) {
-      const s = shockwaves[i];
-      s.life -= dt;
-      if (s.life <= 0) {
-        swapPop(shockwaves, i);
-        continue;
-      }
-      const pct = 1 - s.life / s.maxLife;
-      s.r = s.maxR * pct;
-    }
-
-    for (let i = lightningArcs.length - 1; i >= 0; i--) {
-      lightningArcs[i].life -= dt;
-      if (lightningArcs[i].life <= 0) swapPop(lightningArcs, i);
-    }
-
-    // Steady ~12Hz HUD sync
+    updateVisualPools(dt);
     emitHud(false);
   }
 
   /* =========================================================
-     10. HIGH-PERFORMANCE ZERO-SHADOWBLUR RENDERER
+     13. HIGH-PERFORMANCE ZERO-BLUR 120+ FPS RENDERER
      ========================================================= */
+  function drawOffScreenIndicator(targetX, targetY, camX, camY, color, label, nowSec) {
+    const dx = targetX - camX;
+    const dy = targetY - camY;
+    const halfW = viewW * 0.5 - 32;
+    const halfH = viewH * 0.5 - 38;
+    // Skip if already visible on screen
+    if (Math.abs(dx) < halfW && Math.abs(dy) < halfH) return;
+
+    const angle = Math.atan2(dy, dx);
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const padLeft = 28;
+    const padRight = viewW - 28;
+    const padTop = 88;
+    const padBottom = viewH - 36;
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
+
+    let t = Infinity;
+    if (cosA > 0.001) t = Math.min(t, (padRight - cx) / cosA);
+    else if (cosA < -0.001) t = Math.min(t, (padLeft - cx) / cosA);
+    if (sinA > 0.001) t = Math.min(t, (padBottom - cy) / sinA);
+    else if (sinA < -0.001) t = Math.min(t, (padTop - cy) / sinA);
+
+    const ix = clamp(cx + cosA * t, padLeft, padRight);
+    const iy = clamp(cy + sinA * t, padTop, padBottom);
+    const pulse = 0.72 + 0.28 * Math.sin(nowSec * 7);
+
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.globalAlpha = pulse;
+
+    // Directional chevron arrow
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = '#020617';
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(-9, -9);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-9, 9);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-7, -6.5);
+    ctx.lineTo(-3.8, 0);
+    ctx.lineTo(-7, 6.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Micro label
+    ctx.font = '800 9px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#020617';
+    ctx.fillText(label, 1, 19);
+    ctx.fillStyle = color;
+    ctx.fillText(label, 0, 18);
+    ctx.restore();
+  }
+
   function render(nowSec) {
-    // 1) Cached Deep Calm Obsidian-Indigo Space Background (#04060f -> #0a0e22)
-    ctx.fillStyle = bgGradient || '#050814';
+    const biomeIdx = currentSectorInfo.biomeIndex || 0;
+    const biome = COSMIC_BIOMES[biomeIdx] || COSMIC_BIOMES[0];
+
+    // 1) Cached Deep Biome Space Backdrop Gradient
+    ctx.fillStyle = biomeGradients[biomeIdx] || '#050814';
     ctx.fillRect(0, 0, viewW, viewH);
 
     const camX = player ? player.x : Math.cos(bgOrbit) * 260;
@@ -2119,21 +3457,54 @@ export function createGameEngine(canvas, callbacks = {}) {
     const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
     const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
 
-    // 2) Subtle pre-rendered nebula backdrop (low opacity, skipped in lowFxMode)
-    if (!lowFxMode && sprites.nebula) {
+    // 2) Biome Nebula Cloud Layer (pre-baked offscreen tile, subtle alpha)
+    const nebTile = (sprites.biomeNebulas && sprites.biomeNebulas[biomeIdx]) || sprites.nebula;
+    if (nebTile) {
       const tile = 512;
-      const offX = -(((camX * 0.06) % tile) + tile) % tile;
-      const offY = -(((camY * 0.06) % tile) + tile) % tile;
-      ctx.globalAlpha = 0.42;
+      const offX = -(((camX * 0.055) % tile) + tile) % tile;
+      const offY = -(((camY * 0.055) % tile) + tile) % tile;
+      ctx.globalAlpha = lowFxMode ? 0.28 : 0.48;
       for (let x = offX; x < viewW; x += tile) {
         for (let y = offY; y < viewH; y += tile) {
-          ctx.drawImage(sprites.nebula, x, y, tile, tile);
+          ctx.drawImage(nebTile, x, y, tile, tile);
         }
       }
       ctx.globalAlpha = 1;
     }
 
-    // 3) Muted, Low-Contrast Dim Stars (slate-blue/cool-gray opacity 0.12-0.28, NO bright dots!)
+    // 3) Deep-Parallax Distant Shaded Planets & Ringed Moons (deterministic, zero memory)
+    if (sprites.planets && sprites.planets.length > 0) {
+      const pParallax = 0.16;
+      const pCell = 920;
+      const pCamX = camX * pParallax;
+      const pCamY = camY * pParallax;
+      const minPx = Math.floor((pCamX - viewW * 0.65) / pCell);
+      const maxPx = Math.floor((pCamX + viewW * 0.65) / pCell);
+      const minPy = Math.floor((pCamY - viewH * 0.65) / pCell);
+      const maxPy = Math.floor((pCamY + viewH * 0.65) / pCell);
+
+      ctx.globalAlpha = lowFxMode ? 0.34 : 0.5;
+      for (let gx = minPx; gx <= maxPx; gx++) {
+        for (let gy = minPy; gy <= maxPy; gy++) {
+          if (hash2D(gx, gy, 101) > 0.56) continue;
+          const idx = Math.floor(hash2D(gx, gy, 103) * sprites.planets.length) % sprites.planets.length;
+          const sp = sprites.planets[idx];
+          const wx = (gx + 0.18 + hash2D(gx, gy, 107) * 0.64) * pCell;
+          const wy = (gy + 0.18 + hash2D(gx, gy, 109) * 0.64) * pCell;
+          const scale = 0.68 + hash2D(gx, gy, 113) * 0.68;
+          const sx = viewW * 0.5 + (wx - pCamX);
+          const sy = viewH * 0.5 + (wy - pCamY);
+          const drawS = sp.size * scale;
+          if (sx + drawS * 0.5 < -20 || sx - drawS * 0.5 > viewW + 20 || sy + drawS * 0.5 < -20 || sy - drawS * 0.5 > viewH + 20) {
+            continue;
+          }
+          ctx.drawImage(sp.canvas, sx - drawS * 0.5, sy - drawS * 0.5, drawS, drawS);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 4) Muted Low-Contrast Dim Stars
     const wrapW = viewW + 120;
     const wrapH = viewH + 120;
     for (let i = 0; i < stars.length; i++) {
@@ -2147,20 +3518,77 @@ export function createGameEngine(canvas, callbacks = {}) {
     }
     ctx.globalAlpha = 1;
 
+    // 5) Mid-Background Drifting Space Debris / Station Wrecks
+    if (!lowFxMode && sprites.wrecks && sprites.wrecks.length > 0) {
+      const wParallax = 0.4;
+      const wCell = 680;
+      const wCamX = camX * wParallax;
+      const wCamY = camY * wParallax;
+      const minWx = Math.floor((wCamX - viewW * 0.6) / wCell);
+      const maxWx = Math.floor((wCamX + viewW * 0.6) / wCell);
+      const minWy = Math.floor((wCamY - viewH * 0.6) / wCell);
+      const maxWy = Math.floor((wCamY + viewH * 0.6) / wCell);
+
+      ctx.globalAlpha = 0.36;
+      for (let gx = minWx; gx <= maxWx; gx++) {
+        for (let gy = minWy; gy <= maxWy; gy++) {
+          if (hash2D(gx, gy, 211) > 0.45) continue;
+          const idx = Math.floor(hash2D(gx, gy, 223) * sprites.wrecks.length) % sprites.wrecks.length;
+          const sp = sprites.wrecks[idx];
+          const wx = (gx + 0.15 + hash2D(gx, gy, 227) * 0.7) * wCell;
+          const wy = (gy + 0.15 + hash2D(gx, gy, 229) * 0.7) * wCell;
+          const rot = hash2D(gx, gy, 233) * Math.PI * 2 + nowSec * (0.06 + (idx - 1) * 0.04);
+          const sx = viewW * 0.5 + (wx - wCamX);
+          const sy = viewH * 0.5 + (wy - wCamY);
+          if (sx < -70 || sx > viewW + 70 || sy < -70 || sy > viewH + 70) continue;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(rot);
+          ctx.drawImage(sp.canvas, -sp.half, -sp.half, sp.size, sp.size);
+          ctx.restore();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 6) Subtle Directional Space-Dust Streaks when moving / dashing
+    if (player && state === 'playing') {
+      const spdSq = player.vx * player.vx + player.vy * player.vy;
+      if (spdSq > 7500) {
+        const spd = Math.sqrt(spdSq);
+        const streakLen = clamp((spd - 80) * 0.065, 3, player.dashActive > 0 ? 34 : 18);
+        const nx = player.vx / spd;
+        const ny = player.vy / spd;
+        ctx.strokeStyle = player.dashActive > 0 ? 'rgba(186, 230, 253, 0.28)' : 'rgba(148, 163, 184, 0.16)';
+        ctx.lineWidth = player.dashActive > 0 ? 1.6 : 1.1;
+        ctx.beginPath();
+        const dustCount = lowFxMode ? 12 : spaceDust.length;
+        for (let i = 0; i < dustCount; i++) {
+          const d = spaceDust[i];
+          const sx = (((d.x - camX * d.parallax) % wrapW) + wrapW) % wrapW - 60;
+          const sy = (((d.y - camY * d.parallax) % wrapH) + wrapH) % wrapH - 60;
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx - nx * streakLen, sy - ny * streakLen);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // === WORLD SPACE ===
     ctx.save();
     ctx.translate(viewW * 0.5 - camX + shakeX, viewH * 0.5 - camY + shakeY);
 
-    const cullHalfW = viewW * 0.5 + 90;
-    const cullHalfH = viewH * 0.5 + 90;
+    const cullHalfW = viewW * 0.5 + 100;
+    const cullHalfH = viewH * 0.5 + 100;
 
-    // 4) Ultra-subtle faint space grid (opacity 0.045)
-    const gridStep = 96;
+    // 7) Ultra-subtle Infinite Navigation Grid (biome tinted)
+    const gridStep = 104;
     const startX = Math.floor((camX - viewW * 0.5) / gridStep) * gridStep;
     const endX = camX + viewW * 0.5 + gridStep;
     const startY = Math.floor((camY - viewH * 0.5) / gridStep) * gridStep;
     const endY = camY + viewH * 0.5 + gridStep;
 
-    ctx.strokeStyle = 'rgba(125, 160, 215, 0.045)';
+    ctx.strokeStyle = biome.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = startX; x <= endX; x += gridStep) {
@@ -2173,16 +3601,152 @@ export function createGameEngine(canvas, callbacks = {}) {
     }
     ctx.stroke();
 
-    // 5) Arena Boundary Wall (layered strokes, ZERO shadowBlur)
-    ctx.strokeStyle = 'rgba(244, 114, 182, 0.2)';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(-HALF_WORLD, -HALF_WORLD, WORLD_SIZE, WORLD_SIZE);
-    ctx.strokeStyle = 'rgba(244, 114, 182, 0.68)';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(-HALF_WORLD, -HALF_WORLD, WORLD_SIZE, WORLD_SIZE);
+    // 8) Open-World POIs: Derelict Supply Vaults & Destructible Asteroids
+    let nearestVault = null;
+    let nearestVaultDistSq = 1800 * 1800;
+
+    for (const sec of activeSectors.values()) {
+      const v = sec.vault;
+      if (v && !v.captured) {
+        if (player) {
+          const dvx = v.x - player.x;
+          const dvy = v.y - player.y;
+          const vdSq = dvx * dvx + dvy * dvy;
+          if (vdSq < nearestVaultDistSq) {
+            nearestVaultDistSq = vdSq;
+            nearestVault = v;
+          }
+        }
+        if (Math.abs(v.x - camX) <= cullHalfW + v.radius && Math.abs(v.y - camY) <= cullHalfH + v.radius) {
+          const pct = clamp(v.progress / v.captureTime, 0, 1);
+          const pulse = 0.5 + 0.5 * Math.sin(v.pulse);
+
+          // Outer capture field
+          ctx.fillStyle = pct > 0 ? 'rgba(250, 204, 21, 0.11)' : 'rgba(56, 189, 248, 0.06)';
+          ctx.beginPath();
+          ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = pct > 0 ? 'rgba(250, 204, 21, 0.55)' : `rgba(56, 189, 248, ${(0.28 + pulse * 0.25).toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Progress fill arc
+          if (pct > 0) {
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 4.2;
+            ctx.beginPath();
+            ctx.arc(v.x, v.y, v.radius, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
+            ctx.stroke();
+          }
+
+          // Central armored octagonal vault pod
+          ctx.save();
+          ctx.translate(v.x, v.y);
+          ctx.rotate(nowSec * 0.4);
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = pct > 0 ? '#fde047' : '#38bdf8';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const a = (k * Math.PI) / 4;
+            const px = Math.cos(a) * 18;
+            const py = Math.sin(a) * 18;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = pct > 0 ? '#fde047' : '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Label
+          ctx.font = '800 10px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'center';
+          const lbl = pct > 0 ? `UNLOCKING ${Math.round(pct * 100)}%` : 'SUPPLY VAULT';
+          ctx.fillStyle = '#020617';
+          ctx.fillText(lbl, v.x + 1, v.y - v.radius - 7);
+          ctx.fillStyle = pct > 0 ? '#fde047' : '#7dd3fc';
+          ctx.fillText(lbl, v.x, v.y - v.radius - 8);
+        }
+      }
+
+      // Destructible Shaded Rocky Asteroids
+      if (sprites.asteroids && sec.asteroids.length > 0) {
+        for (let aIdx = 0; aIdx < sec.asteroids.length; aIdx++) {
+          const ast = sec.asteroids[aIdx];
+          if (Math.abs(ast.x - camX) > cullHalfW + ast.radius || Math.abs(ast.y - camY) > cullHalfH + ast.radius) {
+            continue;
+          }
+          const sp = sprites.asteroids[ast.variant % sprites.asteroids.length];
+          const drawS = ast.radius * 2.55;
+          ctx.save();
+          ctx.translate(ast.x, ast.y);
+          ctx.rotate(ast.rot);
+          ctx.drawImage(sp.canvas, -drawS * 0.5, -drawS * 0.5, drawS, drawS);
+          if (ast.hitFlash > 0) {
+            ctx.globalAlpha = 0.45;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(0, 0, ast.radius * 0.92, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+    }
 
     if (player) {
-      // 6) Black Holes (rendered beneath ships/enemies)
+      // 9) Telegraphed Red Orbital Strike & Mortar Hazard Zones
+      for (let i = 0; i < hazardZones.length; i++) {
+        const z = hazardZones[i];
+        if (Math.abs(z.x - camX) > cullHalfW + z.radius || Math.abs(z.y - camY) > cullHalfH + z.radius) {
+          continue;
+        }
+        const pct = clamp(1 - z.delay / z.maxDelay, 0, 1);
+        const col = z.color || '#f43f5e';
+
+        // Outer warning ring
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.12)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expanding inner detonation progress fill
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius * pct, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp center crosshair
+        ctx.strokeStyle = 'rgba(255, 228, 230, 0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(z.x - 10, z.y);
+        ctx.lineTo(z.x + 10, z.y);
+        ctx.moveTo(z.x, z.y - 10);
+        ctx.lineTo(z.x, z.y + 10);
+        ctx.stroke();
+      }
+
+      // 10) Black Holes
       for (let i = 0; i < blackHoles.length; i++) {
         const bh = blackHoles[i];
         if (Math.abs(bh.x - camX) > cullHalfW + bh.pullRadius || Math.abs(bh.y - camY) > cullHalfH + bh.pullRadius) {
@@ -2194,7 +3758,6 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.globalAlpha = 0.28 * fade;
         ctx.drawImage(glowSp.canvas, bh.x - glowSize * 0.5, bh.y - glowSize * 0.5, glowSize, glowSize);
 
-        // Swirling gravity arcs
         ctx.globalAlpha = 0.65 * fade;
         ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 2;
@@ -2210,7 +3773,6 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.arc(bh.x, bh.y, bh.pullRadius, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Event horizon pitch-black core + bright rim
         ctx.globalAlpha = fade;
         ctx.fillStyle = '#020617';
         ctx.beginPath();
@@ -2222,7 +3784,7 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.globalAlpha = 1;
       }
 
-      // 7) Shockwaves
+      // 11) Shockwaves
       for (let i = 0; i < shockwaves.length; i++) {
         const s = shockwaves[i];
         const alpha = clamp(s.life / s.maxLife, 0, 1);
@@ -2241,7 +3803,55 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
       ctx.globalAlpha = 1;
 
-      // 8) Tesla Shock Mines
+      // 12) Swarm Fusion Crackling Energy Tethers & Pulsing Ring
+      for (let i = 0; i < fusionLinks.length; i++) {
+        const link = fusionLinks[i];
+        const pct = clamp(1 - link.timer / link.maxTimer, 0, 1);
+        const ringR = 32 * (1 - pct * 0.45) + 4 * Math.sin(nowSec * 18);
+
+        for (let m = 0; m < link.members.length; m++) {
+          const en = link.members[m];
+          const midX = (en.x + link.x) * 0.5 + (Math.random() - 0.5) * 14;
+          const midY = (en.y + link.y) * 0.5 + (Math.random() - 0.5) * 14;
+
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.42)';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(en.x, en.y);
+          ctx.lineTo(midX, midY);
+          ctx.lineTo(link.x, link.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#fef9c3';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(en.x, en.y);
+          ctx.lineTo(midX, midY);
+          ctx.lineTo(link.x, link.y);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(link.x, link.y, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(link.x, link.y, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
+        ctx.stroke();
+
+        ctx.font = '800 10px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#020617';
+        ctx.fillText('FUSING', link.x + 1, link.y - ringR - 5);
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('FUSING', link.x, link.y - ringR - 6);
+      }
+
+      // 13) Tesla Shock Mines
       for (let i = 0; i < mines.length; i++) {
         const m = mines[i];
         if (Math.abs(m.x - camX) > cullHalfW || Math.abs(m.y - camY) > cullHalfH) continue;
@@ -2259,13 +3869,12 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
       ctx.globalAlpha = 1;
 
-      // 9) High-Contrast Collectibles & Tactical Pickups (pre-baked HiDPI dark-halo stamps!)
+      // 14) High-Contrast Collectibles & Tactical Pickups
       for (let i = 0; i < gems.length; i++) {
         const g = gems[i];
         if (Math.abs(g.x - camX) > cullHalfW || Math.abs(g.y - camY) > cullHalfH) continue;
 
         if (g.kind === 'pickup') {
-          // Animated expanding radar beacon ring for tactical pickups!
           const ringPct = ((nowSec * 0.95 + g.phase) % 1);
           const ringR = 16 + ringPct * 28;
           ctx.globalAlpha = (1 - ringPct) * 0.78;
@@ -2290,7 +3899,6 @@ export function createGameEngine(canvas, callbacks = {}) {
           const bob = Math.sin(nowSec * 4 + g.phase) * 2.2;
           ctx.drawImage(sp.canvas, g.x - sp.half, g.y - sp.half + bob, sp.size, sp.size);
         } else {
-          // XP shards: Small (lime hex), Medium (gold-cyan 4-pt cell), Large (emerald-gold crystal)
           const sp =
             g.value >= 45
               ? sprites.collectibles.xpLarge
@@ -2303,8 +3911,8 @@ export function createGameEngine(canvas, callbacks = {}) {
         }
       }
 
-      // 10) Orbital Sweep Laser Beams (layered strokes, ZERO shadowBlur)
-      if (player.laserSweepLevel > 0) {
+      // 15) Orbital Sweep Laser Beams
+      if (player.laserSweepLevel > 0 && !player._destroyed) {
         const beamCount = Math.min(4, player.laserSweepLevel);
         const beamLen = 135 + player.laserSweepLevel * 34;
         const beamW = 5 + player.laserSweepLevel * 1.4;
@@ -2338,7 +3946,7 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.lineCap = 'butt';
       }
 
-      // 11) Player Bullets (pre-baked HiDPI stamps, ZERO shadowBlur)
+      // 16) Player Bullets
       for (let i = 0; i < bullets.length; i++) {
         const b = bullets[i];
         if (Math.abs(b.x - camX) > cullHalfW || Math.abs(b.y - camY) > cullHalfH) continue;
@@ -2350,7 +3958,7 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.restore();
       }
 
-      // 12) Enemy Bullets (pre-baked dark-halo high-contrast stamps)
+      // 17) Enemy Bullets
       for (let i = 0; i < enemyBullets.length; i++) {
         const b = enemyBullets[i];
         if (Math.abs(b.x - camX) > cullHalfW || Math.abs(b.y - camY) > cullHalfH) continue;
@@ -2358,35 +3966,35 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.drawImage(sp.canvas, b.x - sp.half, b.y - sp.half, sp.size, sp.size);
       }
 
-      // 13) Enemies & Multi-Part Bosses (zero shadowBlur inside drawEnemy)
+      // 18) Enemies, Fused Super-Ships, AI-Evolved Species & Bosses
       for (let i = 0; i < enemies.length; i++) {
         const en = enemies[i];
         if (!en.isBoss) {
-          const margin = en.radius + 70;
+          const margin = (en.radius || 20) + 70;
           if (Math.abs(en.x - camX) > cullHalfW + margin || Math.abs(en.y - camY) > cullHalfH + margin) {
             continue;
           }
         }
         drawEnemy(ctx, en, nowSec);
 
-        // Crisp mini HP bar on damaged regular enemies
         if (!en.isBoss && en.hp < en.maxHp) {
           const bw = en.radius * 2;
           ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
           ctx.fillRect(en.x - bw * 0.5, en.y - en.radius - 9, bw, 4);
-          ctx.fillStyle = '#fb7185';
+          ctx.fillStyle = en.isFused ? '#fde047' : en.isAiEvolved ? '#c084fc' : '#fb7185';
           ctx.fillRect(en.x - bw * 0.5, en.y - en.radius - 9, bw * clamp(en.hp / en.maxHp, 0, 1), 4);
         }
       }
 
-      // 14) Chain Lightning Arcs (layered strokes, ZERO shadowBlur)
+      // 19) Chain Lightning Arcs
       if (lightningArcs.length > 0) {
         for (let i = 0; i < lightningArcs.length; i++) {
           const arc = lightningArcs[i];
           const mx = (arc.x1 + arc.x2) * 0.5 + (Math.random() - 0.5) * 18;
           const my = (arc.y1 + arc.y2) * 0.5 + (Math.random() - 0.5) * 18;
 
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+          ctx.strokeStyle = arc.color || 'rgba(56, 189, 248, 0.45)';
+          ctx.globalAlpha = 0.42;
           ctx.lineWidth = 6;
           ctx.beginPath();
           ctx.moveTo(arc.x1, arc.y1);
@@ -2394,6 +4002,7 @@ export function createGameEngine(canvas, callbacks = {}) {
           ctx.lineTo(arc.x2, arc.y2);
           ctx.stroke();
 
+          ctx.globalAlpha = 1;
           ctx.strokeStyle = '#e0f2fe';
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -2404,7 +4013,7 @@ export function createGameEngine(canvas, callbacks = {}) {
         }
       }
 
-      // 15) Phantom Dash Decoy (flickering holo-clone + taunt sonar ring)
+      // 20) Phantom Dash Decoy
       if (activeDecoy) {
         const ringPct = (nowSec * 1.4) % 1;
         ctx.globalAlpha = (1 - ringPct) * 0.6;
@@ -2414,7 +4023,6 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.arc(activeDecoy.x, activeDecoy.y, 18 + ringPct * 48, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Countdown arc
         ctx.globalAlpha = 0.78;
         ctx.strokeStyle = '#67e8f9';
         ctx.lineWidth = 2.4;
@@ -2447,8 +4055,8 @@ export function createGameEngine(canvas, callbacks = {}) {
         ctx.globalAlpha = 1;
       }
 
-      // 16) Orbital Saw Drones (pre-baked rotating stamp)
-      if (player.droneCount > 0) {
+      // 21) Orbital Saw Drones
+      if (player.droneCount > 0 && !player._destroyed) {
         const orbitR = 58;
         const sp = sprites.drone;
         for (let d = 0; d < player.droneCount; d++) {
@@ -2463,55 +4071,117 @@ export function createGameEngine(canvas, callbacks = {}) {
         }
       }
 
-      // 17) Autonomous Wingmen Mini-Jets
-      for (let i = 0; i < wingmen.length; i++) {
-        const wm = wingmen[i];
+      // 22) Autonomous Wingmen Mini-Jets
+      if (!player._destroyed) {
+        for (let i = 0; i < wingmen.length; i++) {
+          const wm = wingmen[i];
+          ctx.save();
+          ctx.translate(wm.x, wm.y);
+          ctx.rotate(wm.angle);
+          drawShipDetailed(ctx, player.spec.id, playerCustom, nowSec, 9.5, {});
+          ctx.restore();
+        }
+      }
+
+      // 23) Dash Afterimages
+      if (!player._destroyed) {
+        for (let i = 0; i < player.afterimages.length; i++) {
+          const img = player.afterimages[i];
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, img.alpha) * 0.42;
+          ctx.translate(img.x, img.y);
+          ctx.rotate(img.angle);
+          drawShipDetailed(ctx, player.spec.id, playerCustom, nowSec, player.radius, {});
+          ctx.restore();
+        }
+      }
+
+      // 24) Dark Smoke Clouds (drawn beneath player/fireballs for depth)
+      if (sprites.fx) {
+        for (let i = 0; i < explosionPuffs.length; i++) {
+          const f = explosionPuffs[i];
+          if (f.kind !== 'smoke') continue;
+          if (Math.abs(f.x - camX) > cullHalfW || Math.abs(f.y - camY) > cullHalfH) continue;
+          const t = 1 - clamp(f.life / f.maxLife, 0, 1);
+          const rad = f.r0 + (f.r1 - f.r0) * t;
+          const sp = sprites.fx.smokePuffs[f.variant % sprites.fx.smokePuffs.length];
+          ctx.save();
+          ctx.globalAlpha = f.alpha * (1 - t);
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.rot);
+          ctx.drawImage(sp.canvas, -rad, -rad, rad * 2, rad * 2);
+          ctx.restore();
+        }
+      }
+
+      // 25) Player Ship (detailed metallic-neon craft + muzzleFlash + hpRatio damage detail)
+      if (!player._destroyed) {
+        const shipGlow = sprites.getGlowDot(frenzyTimer > 0 ? '#f97316' : playerCustom.colors.glow);
+        ctx.globalAlpha = frenzyTimer > 0 ? 0.5 : 0.28;
+        ctx.drawImage(shipGlow.canvas, player.x - 32, player.y - 32, 64, 64);
+        ctx.globalAlpha = 1;
+
         ctx.save();
-        ctx.translate(wm.x, wm.y);
-        ctx.rotate(wm.angle);
-        drawShipDetailed(
-          ctx,
-          player.spec.id,
-          playerCustom,
-          nowSec,
-          9.5,
-          {}
-        );
+        ctx.translate(player.x, player.y);
+        ctx.rotate(player.angle);
+        if (player.invuln > 0 && Math.floor(nowSec * 20) % 2 === 0) {
+          ctx.globalAlpha = 0.55;
+        }
+        drawShipDetailed(ctx, player.spec.id, playerCustom, nowSec, player.radius, {
+          hitFlash: player.hitFlash > 0,
+          hasShield: player.shieldHp > 0,
+          dashing: player.dashActive > 0,
+          boost: frenzyTimer > 0,
+          muzzleFlash: player.muzzleFlash,
+          hpRatio: clamp(player.hp / Math.max(1, player.maxHp), 0, 1)
+        });
         ctx.restore();
       }
 
-      // 18) Dash Afterimages
-      for (let i = 0; i < player.afterimages.length; i++) {
-        const img = player.afterimages[i];
+      // 26) Tumbling Metallic Hull & Rock Debris Shards
+      for (let i = 0; i < debrisShards.length; i++) {
+        const d = debrisShards[i];
+        if (Math.abs(d.x - camX) > cullHalfW || Math.abs(d.y - camY) > cullHalfH) continue;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, img.alpha) * 0.42;
-        ctx.translate(img.x, img.y);
-        ctx.rotate(img.angle);
-        drawShipDetailed(ctx, player.spec.id, playerCustom, nowSec, player.radius, {});
+        ctx.globalAlpha = clamp(d.life / d.maxLife, 0, 1);
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.rot);
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(-d.w * 0.5 - 0.8, -d.h * 0.5 - 0.8, d.w + 1.6, d.h + 1.6);
+        ctx.fillStyle = d.color;
+        ctx.fillRect(-d.w * 0.5, -d.h * 0.5, d.w, d.h);
         ctx.restore();
       }
 
-      // 19) Player Ship (with soft baked glow aura behind craft + detailed custom ship)
-      const shipGlow = sprites.getGlowDot(frenzyTimer > 0 ? '#f97316' : playerCustom.colors.glow);
-      ctx.globalAlpha = frenzyTimer > 0 ? 0.5 : 0.3;
-      ctx.drawImage(shipGlow.canvas, player.x - 32, player.y - 32, 64, 64);
-      ctx.globalAlpha = 1;
-
-      ctx.save();
-      ctx.translate(player.x, player.y);
-      ctx.rotate(player.angle);
-      if (player.invuln > 0 && Math.floor(nowSec * 20) % 2 === 0) {
-        ctx.globalAlpha = 0.55;
+      // 27) Fiery Fireball Puffs, Ember Sparks & Thermal White Flash Cores
+      if (sprites.fx) {
+        for (let i = 0; i < explosionPuffs.length; i++) {
+          const f = explosionPuffs[i];
+          if (f.kind === 'smoke') continue;
+          if (Math.abs(f.x - camX) > cullHalfW || Math.abs(f.y - camY) > cullHalfH) continue;
+          const t = 1 - clamp(f.life / f.maxLife, 0, 1);
+          const rad = f.r0 + (f.r1 - f.r0) * t;
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.rot);
+          if (f.kind === 'fire') {
+            const sp = sprites.fx.fireballPuffs[f.variant % sprites.fx.fireballPuffs.length];
+            ctx.globalAlpha = f.alpha * Math.pow(1 - t, 0.75);
+            ctx.drawImage(sp.canvas, -rad, -rad, rad * 2, rad * 2);
+          } else if (f.kind === 'flash') {
+            const sp = sprites.fx.thermalFlash;
+            ctx.globalAlpha = f.alpha * (1 - t);
+            ctx.drawImage(sp.canvas, -rad, -rad, rad * 2, rad * 2);
+          } else if (f.kind === 'ember') {
+            const sp = sprites.fx.emberSpark;
+            ctx.globalAlpha = f.alpha * (1 - t);
+            ctx.drawImage(sp.canvas, -rad, -rad * 0.5, rad * 2, rad);
+          }
+          ctx.restore();
+        }
       }
-      drawShipDetailed(ctx, player.spec.id, playerCustom, nowSec, player.radius, {
-        hitFlash: player.hitFlash > 0,
-        hasShield: player.shieldHp > 0,
-        dashing: player.dashActive > 0,
-        boost: frenzyTimer > 0
-      });
-      ctx.restore();
 
-      // 20) Particles (fast crisp fillRect / circle without shadowBlur)
+      // 28) Crisp Sparks & Engine Trail Particles
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         if (Math.abs(p.x - camX) > cullHalfW || Math.abs(p.y - camY) > cullHalfH) continue;
@@ -2522,7 +4192,7 @@ export function createGameEngine(canvas, callbacks = {}) {
       }
       ctx.globalAlpha = 1;
 
-      // 21) Floating Damage & Pickup Numbers
+      // 29) Floating Damage & Pickup Numbers
       if (floatTexts.length > 0) {
         ctx.textAlign = 'center';
         for (let i = 0; i < floatTexts.length; i++) {
@@ -2540,7 +4210,18 @@ export function createGameEngine(canvas, callbacks = {}) {
 
     ctx.restore();
 
-    // 22) Floating Virtual Joystick Overlay (touch / mouse drag)
+    // === SCREEN SPACE OVERLAYS ===
+    // 30) Off-Screen Directional Edge Indicators (Active Boss & Nearest Supply Vault)
+    if (player && state === 'playing') {
+      if (activeBoss && activeBoss.hp > 0) {
+        drawOffScreenIndicator(activeBoss.x, activeBoss.y, camX, camY, '#fb7185', 'BOSS', nowSec);
+      }
+      if (nearestVault && !nearestVault.captured) {
+        drawOffScreenIndicator(nearestVault.x, nearestVault.y, camX, camY, '#fde047', 'VAULT', nowSec);
+      }
+    }
+
+    // 31) Floating Virtual Joystick Overlay (touch / mouse drag)
     if (joy.active && state === 'playing') {
       ctx.save();
       ctx.beginPath();
@@ -2563,7 +4244,7 @@ export function createGameEngine(canvas, callbacks = {}) {
   }
 
   /* =========================================================
-     11. MAIN RAF LOOP + AUTO-QUALITY PERFORMANCE MONITOR
+     14. UNCAPPED NATIVE-HZ RAF LOOP + AUTO-QUALITY GOVERNOR
      ========================================================= */
   function loop(ts) {
     if (destroyed) return;
@@ -2571,25 +4252,25 @@ export function createGameEngine(canvas, callbacks = {}) {
     lastTs = ts;
     const dt = Math.min(0.05, rawMs * 0.001);
 
-    // Smooth FPS & frame-time EMA
+    // Uncapped smooth FPS & frame-time EMA (supports 60/90/120/144Hz natively!)
     if (rawMs < 250) {
       avgFrameMs = avgFrameMs * 0.92 + rawMs * 0.08;
-      smoothFps = smoothFps * 0.9 + (1000 / rawMs) * 0.1;
+      smoothFps = smoothFps * 0.88 + (1000 / rawMs) * 0.12;
 
-      // Auto-quality governor: drop effects/DPR if avg frame time > 22ms on mobile
+      // Auto-quality governor: ONLY enable lowFxMode if avg frame time > 18ms
       if (qualityMode === 'auto' && state === 'playing') {
-        if (!lowFxMode && avgFrameMs > 22) {
+        if (!lowFxMode && avgFrameMs > 18) {
           slowFrameStreak += 1;
           fastFrameStreak = 0;
-          if (slowFrameStreak >= 45) {
+          if (slowFrameStreak >= 48) {
             lowFxMode = true;
             slowFrameStreak = 0;
             resize();
           }
-        } else if (lowFxMode && avgFrameMs < 15.5) {
+        } else if (lowFxMode && avgFrameMs < 13.5) {
           fastFrameStreak += 1;
           slowFrameStreak = 0;
-          if (fastFrameStreak >= 140) {
+          if (fastFrameStreak >= 120) {
             lowFxMode = false;
             fastFrameStreak = 0;
             resize();
@@ -2603,13 +4284,15 @@ export function createGameEngine(canvas, callbacks = {}) {
     bgOrbit += dt * 0.24;
     if (state === 'playing') {
       updateGame(dt);
+    } else if (state === 'selfdestruct') {
+      updateSelfDestruct(dt);
     }
     render(ts * 0.001);
     rafId = requestAnimationFrame(loop);
   }
 
   /* =========================================================
-     12. UNIFIED INPUT LISTENERS (Pointer Joystick + Keyboard)
+     15. UNIFIED INPUT LISTENERS (Pointer Joystick + Keyboard)
      ========================================================= */
   function onPointerDown(e) {
     if (state !== 'playing') return;
@@ -2718,15 +4401,20 @@ export function createGameEngine(canvas, callbacks = {}) {
       score,
       kills,
       runCredits,
+      pendingCredits: getPendingCredits(),
       timeSurvived: gameTime,
       bossesDefeated: bossesDefeatedThisRun,
       hp: player?.hp || 0,
       maxHp: player?.maxHp || 0,
       shieldHp: player?.shieldHp || 0,
       shieldMax: player?.shieldMax || 0,
+      x: player?.x || 0,
+      y: player?.y || 0,
+      sector: { ...currentSectorInfo },
       perks: player ? { ...player.perks } : {},
       quality: qualityMode,
       showFps,
+      autoPickPerks,
       fps: Math.round(smoothFps)
     };
   }
@@ -2751,10 +4439,13 @@ export function createGameEngine(canvas, callbacks = {}) {
     pause,
     resume,
     stopToMenu,
+    selfDestruct,
+    getPendingCredits,
     triggerDash,
     applyPerk,
     setQuality,
     setShowFps,
+    setAutoPickPerks,
     getState,
     getRunSnapshot,
     rerollPerks,

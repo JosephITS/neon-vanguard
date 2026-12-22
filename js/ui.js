@@ -1,4 +1,4 @@
-// Neon Vanguard v2 — UI Controller, Interactive Craft Customizer & HUD
+// Neon Vanguard v3 — UI Controller, AI Perk Cards, Open-World Sector HUD, Auto-Pick & Self-Destruct
 
 import {
   SHIPS,
@@ -8,7 +8,7 @@ import {
   getShipCustomization,
   drawShipDetailed
 } from './ships.js';
-import { PERKS } from './perks.js';
+import { PERKS, getPerkById } from './perks.js';
 import { SFX } from './audio.js';
 import { createGameEngine } from './engine.js';
 
@@ -31,6 +31,7 @@ function defaultSave() {
     shipCustomizations: {},
     quality: 'auto',
     showFps: false,
+    autoPickPerks: false,
     stats: {
       bestScore: 0,
       bestWave: 0,
@@ -66,6 +67,7 @@ function loadSave() {
       selectedShip,
       quality,
       showFps: Boolean(parsed.showFps),
+      autoPickPerks: Boolean(parsed.autoPickPerks),
       shipCustomizations: customMap,
       stats: { ...base.stats, ...(parsed.stats || {}) },
       leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard.slice(0, 10) : []
@@ -105,6 +107,9 @@ const el = {
   comboPill: document.getElementById('comboPill'),
   comboText: document.getElementById('comboText'),
   buffPill: document.getElementById('buffPill'),
+  sectorPill: document.getElementById('sectorPill'),
+  sectorText: document.getElementById('sectorText'),
+  sectorBonus: document.getElementById('sectorBonus'),
   fpsPill: document.getElementById('fpsPill'),
   bossBar: document.getElementById('bossBar'),
   bossName: document.getElementById('bossName'),
@@ -160,6 +165,7 @@ const el = {
   pauseOverlay: document.getElementById('pauseOverlay'),
   pauseSummary: document.getElementById('pauseSummary'),
   resumeBtn: document.getElementById('resumeBtn'),
+  selfDestructBtn: document.getElementById('selfDestructBtn'),
   restartFromPauseBtn: document.getElementById('restartFromPauseBtn'),
   quitToMenuBtn: document.getElementById('quitToMenuBtn'),
 
@@ -177,6 +183,7 @@ const el = {
 
 const qualityBtns = Array.from(document.querySelectorAll('.quality-btn'));
 const showFpsToggles = Array.from(document.querySelectorAll('.show-fps-toggle'));
+const autoPickToggles = Array.from(document.querySelectorAll('.auto-pick-toggle'));
 
 /* =========================================================
    3. UTILITY HELPERS & AUDIO INIT
@@ -261,13 +268,35 @@ let lastComboText = '';
 let lastComboVisible = false;
 let lastBuffText = '';
 let lastBuffVisible = false;
+let lastSectorText = '';
+let lastSectorBonusText = '';
+let lastSectorBonusVisible = false;
 let lastFpsText = '';
+let lastFpsTier = '';
 let lastFpsVisible = false;
 let lastBossVisible = false;
 let lastBossName = '';
 let lastBossPct = '';
 let lastDashText = '';
 let lastDashCooling = false;
+
+// Cache metadata for dynamically synthesized AI perks so #perkStrip renders exact icon/name/style
+const aiPerkMeta = new Map();
+
+function cachePerkMeta(pk) {
+  if (!pk || !pk.id) return;
+  if (pk.isAiGenerated || !PERK_BY_ID.has(pk.id)) {
+    const isCursed = Boolean(pk.isCursed || pk.rarity === 'cursed');
+    aiPerkMeta.set(pk.id, {
+      id: pk.id,
+      name: pk.name || 'AI Mod',
+      icon: pk.icon || '✦',
+      isCursed,
+      isAiGenerated: Boolean(pk.isAiGenerated),
+      aiTag: pk.aiTag || (isCursed ? '✦ AI MUTATION' : '✦ AI SYNTH')
+    });
+  }
+}
 
 function handleHudUpdate(data) {
   if (!data) return;
@@ -358,17 +387,50 @@ function handleHudUpdate(data) {
     }
   }
 
-  // Optional compact FPS pill
+  // Open-World Sector telemetry pill ("SEC 0,0 • OBSIDIAN VOID" + gold ×1.4 ✦ bonus)
+  if (data.sector) {
+    const sx = Number.isFinite(data.sector.sx) ? data.sector.sx : 0;
+    const sy = Number.isFinite(data.sector.sy) ? data.sector.sy : 0;
+    const biome = String(data.sector.biomeName || 'OBSIDIAN VOID').toUpperCase();
+    const nextSectorText = `SEC ${sx},${sy} • ${biome}`;
+    if (nextSectorText !== lastSectorText) {
+      el.sectorText.textContent = nextSectorText;
+      lastSectorText = nextSectorText;
+    }
+
+    const distBonus = Number(data.sector.distBonus || 1);
+    const showBonus = distBonus > 1.05;
+    if (showBonus !== lastSectorBonusVisible) {
+      el.sectorBonus.style.display = showBonus ? 'inline-flex' : 'none';
+      lastSectorBonusVisible = showBonus;
+    }
+    if (showBonus) {
+      const nextBonusText = `×${distBonus.toFixed(1)} ✦`;
+      if (nextBonusText !== lastSectorBonusText) {
+        el.sectorBonus.textContent = nextBonusText;
+        lastSectorBonusText = nextBonusText;
+      }
+    }
+  }
+
+  // Optional uncapped FPS pill (green >= 90, cyan >= 55, amber < 55)
   const fpsVisible = Boolean(saveData.showFps);
   if (fpsVisible !== lastFpsVisible) {
     el.fpsPill.style.display = fpsVisible ? 'inline-flex' : 'none';
     lastFpsVisible = fpsVisible;
   }
   if (fpsVisible) {
-    const fpsText = `${Math.round(data.fps || 60)} FPS`;
+    const fpsVal = Math.max(0, Math.round(data.fps || 60));
+    const fpsText = `${fpsVal} FPS`;
     if (fpsText !== lastFpsText) {
       el.fpsPill.textContent = fpsText;
       lastFpsText = fpsText;
+    }
+    const fpsTier = fpsVal >= 90 ? 'fps-high' : fpsVal >= 55 ? 'fps-mid' : 'fps-low';
+    if (fpsTier !== lastFpsTier) {
+      el.fpsPill.classList.remove('fps-high', 'fps-mid', 'fps-low');
+      el.fpsPill.classList.add(fpsTier);
+      lastFpsTier = fpsTier;
     }
   }
 
@@ -412,18 +474,30 @@ function handlePerkStripUpdate(perksMap) {
   el.perkStrip.innerHTML = '';
   if (!perksMap) return;
   for (const [id, lvl] of Object.entries(perksMap)) {
-    const pk = PERK_BY_ID.get(id);
-    if (!pk || !lvl) continue;
+    if (!lvl) continue;
+    const pk = PERK_BY_ID.get(id) || aiPerkMeta.get(id) || getPerkById(id);
+    if (!pk) continue;
+    const isAi = Boolean(pk.isAiGenerated);
+    const isCursed = Boolean(pk.isCursed || pk.rarity === 'cursed');
     const chip = document.createElement('div');
-    chip.className = 'perk-chip' + (pk.isCursed ? ' cursed' : '');
-    chip.textContent = `${pk.icon} ${lvl}`;
-    chip.title = `${pk.name} Lv.${lvl}${pk.isCursed ? ' (Overclock)' : ''}`;
+    let chipClass = 'perk-chip';
+    if (isAi && isCursed) chipClass += ' ai-synth ai-mutation';
+    else if (isAi) chipClass += ' ai-synth';
+    else if (isCursed) chipClass += ' cursed';
+    chip.className = chipClass;
+    chip.textContent = `${pk.icon || '✦'} ${lvl}`;
+    const suffix = isAi
+      ? ` (${pk.aiTag || (isCursed ? '✦ AI MUTATION' : '✦ AI SYNTH')})`
+      : isCursed
+        ? ' (Overclock)'
+        : '';
+    chip.title = `${pk.name} Lv.${lvl}${suffix}`;
     el.perkStrip.appendChild(chip);
   }
 }
 
 /* =========================================================
-   6. ENHANCED LEVEL-UP PERK DRAFT MODAL (Common/Rare/Epic/OVERCLOCK)
+   6. ENHANCED LEVEL-UP PERK DRAFT MODAL (Common/Rare/Epic/OVERCLOCK/AI SYNTH)
    ========================================================= */
 function handleLevelUp(level, choices, rerollsLeft) {
   el.levelUpTitle.textContent = `LEVEL ${level} REACHED!`;
@@ -433,20 +507,45 @@ function handleLevelUp(level, choices, rerollsLeft) {
   const ownedPerks = snapshot.perks || {};
 
   (choices || []).forEach((pk, idx) => {
+    cachePerkMeta(pk);
     const currentLvl = ownedPerks[pk.id] || 0;
     const nextLvl = currentLvl + 1;
+    const isAi = Boolean(pk.isAiGenerated);
     const isCursed = Boolean(pk.isCursed || pk.rarity === 'cursed');
-    const rarityClass = isCursed ? 'cursed' : (pk.rarity || 'common');
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `perk-card ${rarityClass}`;
+    if (isAi && isCursed) {
+      btn.className = 'perk-card ai-synth ai-mutation';
+    } else if (isAi) {
+      btn.className = 'perk-card ai-synth';
+    } else if (isCursed) {
+      btn.className = 'perk-card cursed';
+    } else {
+      btn.className = `perk-card ${pk.rarity || 'common'}`;
+    }
 
     const levelTag = currentLvl === 0 ? 'NEW' : `LV.${currentLvl} → ${nextLvl}`;
     const upsideText = typeof pk.upside === 'function' ? pk.upside(nextLvl) : (typeof pk.desc === 'function' ? pk.desc(nextLvl) : '');
     const drawbackText = typeof pk.drawback === 'function' ? pk.drawback(nextLvl) : null;
 
-    if (isCursed) {
+    if (isAi) {
+      const aiLabel = pk.aiTag || (isCursed ? '✦ AI MUTATION' : '✦ AI SYNTH');
+      btn.innerHTML = `
+        <div class="perk-icon">${escapeHtml(pk.icon || '✦')}<span class="perk-key-hint">${idx + 1}</span></div>
+        <div class="perk-body">
+          <div class="perk-top">
+            <span class="perk-name">${escapeHtml(pk.name)}</span>
+            <span class="perk-badges">
+              <span class="ai-badge${isCursed ? ' mutation' : ''}">${escapeHtml(aiLabel)}</span>
+              <span class="perk-tag">${escapeHtml(levelTag)}</span>
+            </span>
+          </div>
+          <div class="perk-upside">+ ${escapeHtml(upsideText)}</div>
+          ${drawbackText ? `<div class="perk-drawback">− ${escapeHtml(drawbackText)}</div>` : ''}
+        </div>
+      `;
+    } else if (isCursed) {
       btn.innerHTML = `
         <div class="perk-icon">${escapeHtml(pk.icon || '☣')}<span class="perk-key-hint">${idx + 1}</span></div>
         <div class="perk-body">
@@ -477,6 +576,7 @@ function handleLevelUp(level, choices, rerollsLeft) {
     }
 
     btn.addEventListener('click', () => {
+      cachePerkMeta(pk);
       el.perkOverlay.classList.add('hidden');
       engine.applyPerk(pk);
     });
@@ -535,6 +635,7 @@ function handleGameOver(summary) {
 
   el.perkOverlay.classList.add('hidden');
   el.pauseOverlay.classList.add('hidden');
+  resetSelfDestructArm();
 
   el.goShipLine.textContent = `${summary.shipName} (${summary.shipCategory}) • Pilot ${saveData.pilotName}`;
   el.goScore.textContent = (summary.score || 0).toLocaleString();
@@ -554,6 +655,37 @@ function handleGameOver(summary) {
 }
 
 /* =========================================================
+   7B. SELF-DESTRUCT & BANK CREDITS (2-TAP SAFETY CONFIRM)
+   ========================================================= */
+let selfDestructArmed = false;
+let selfDestructResetTimer = null;
+let lastPendingCredits = 0;
+
+function updateSelfDestructButton(pendingCredits) {
+  if (!el.selfDestructBtn) return;
+  if (Number.isFinite(pendingCredits)) {
+    lastPendingCredits = Math.max(0, Math.round(pendingCredits));
+  }
+  const amt = lastPendingCredits.toLocaleString();
+  if (selfDestructArmed) {
+    el.selfDestructBtn.classList.add('armed');
+    el.selfDestructBtn.textContent = `⚠ TAP AGAIN TO DETONATE & BANK (+${amt} ✦)`;
+  } else {
+    el.selfDestructBtn.classList.remove('armed');
+    el.selfDestructBtn.textContent = `💥 SELF-DESTRUCT & BANK (+${amt} ✦)`;
+  }
+}
+
+function resetSelfDestructArm() {
+  selfDestructArmed = false;
+  if (selfDestructResetTimer !== null) {
+    clearTimeout(selfDestructResetTimer);
+    selfDestructResetTimer = null;
+  }
+  updateSelfDestructButton(lastPendingCredits);
+}
+
+/* =========================================================
    8. GAME ENGINE INITIALIZATION
    ========================================================= */
 const engine = createGameEngine(el.canvas, {
@@ -562,20 +694,29 @@ const engine = createGameEngine(el.canvas, {
   onLevelUp: handleLevelUp,
   onPerkStripUpdate: handlePerkStripUpdate,
   onGameOver: handleGameOver,
-  onPerkSelected: () => {
+  onPerkSelected: (perk) => {
+    if (perk) cachePerkMeta(perk);
     el.perkOverlay.classList.add('hidden');
   },
   onPauseChange: (isPaused) => {
     if (isPaused) {
       const snap = engine.getRunSnapshot();
-      el.pauseSummary.textContent = `${snap.shipName} • Wave ${snap.wave} • Level ${snap.level} • Score ${snap.score.toLocaleString()}`;
+      const sectorTag = snap.sector
+        ? ` • SEC ${snap.sector.sx},${snap.sector.sy}`
+        : '';
+      el.pauseSummary.textContent = `${snap.shipName} • Wave ${snap.wave} • Level ${snap.level} • Score ${snap.score.toLocaleString()}${sectorTag}`;
+      const pending = snap.pendingCredits ?? engine.getPendingCredits?.() ?? 0;
+      lastPendingCredits = Math.max(0, Math.round(pending));
+      resetSelfDestructArm();
       el.pauseOverlay.classList.remove('hidden');
     } else {
+      resetSelfDestructArm();
       el.pauseOverlay.classList.add('hidden');
     }
   },
   onStateChange: (nextState) => {
     if (nextState === 'playing') {
+      resetSelfDestructArm();
       el.perkOverlay.classList.add('hidden');
       el.pauseOverlay.classList.add('hidden');
       el.menuOverlay.classList.add('hidden');
@@ -588,9 +729,10 @@ const engine = createGameEngine(el.canvas, {
 
 engine.setQuality(saveData.quality);
 engine.setShowFps(saveData.showFps);
+engine.setAutoPickPerks(saveData.autoPickPerks);
 
 /* =========================================================
-   9. GRAPHICS / PERFORMANCE CONTROLS (Synced in Guide & Pause)
+   9. GRAPHICS / PERFORMANCE & AUTO-PICK CONTROLS (Synced in Guide & Pause)
    ========================================================= */
 function syncPerformanceControls() {
   qualityBtns.forEach((btn) => {
@@ -598,6 +740,9 @@ function syncPerformanceControls() {
   });
   showFpsToggles.forEach((toggle) => {
     toggle.checked = Boolean(saveData.showFps);
+  });
+  autoPickToggles.forEach((toggle) => {
+    toggle.checked = Boolean(saveData.autoPickPerks);
   });
   el.fpsPill.style.display = saveData.showFps ? 'inline-flex' : 'none';
   lastFpsVisible = Boolean(saveData.showFps);
@@ -620,6 +765,16 @@ showFpsToggles.forEach((toggle) => {
     saveData.showFps = toggle.checked;
     persistSave();
     engine.setShowFps(saveData.showFps);
+    syncPerformanceControls();
+    SFX.uiClick();
+  });
+});
+
+autoPickToggles.forEach((toggle) => {
+  toggle.addEventListener('change', () => {
+    saveData.autoPickPerks = toggle.checked;
+    persistSave();
+    engine.setAutoPickPerks(saveData.autoPickPerks);
     syncPerformanceControls();
     SFX.uiClick();
   });
@@ -688,7 +843,7 @@ function updateShipCardThumbnail(shipId) {
   if (mini) drawShipMiniPreview(mini, shipId);
 }
 
-// Live animated customizer preview canvas (ZERO shadowBlur!)
+// Live animated customizer preview canvas (zero canvas blur overhead!)
 function renderPreviewFrame(ts) {
   if (!customizerOpen || el.menuOverlay.classList.contains('hidden')) {
     previewRafId = null;
@@ -1042,6 +1197,7 @@ el.resetSaveBtn.addEventListener('click', () => {
     SFX.setMuted(saveData.muted);
     engine.setQuality(saveData.quality);
     engine.setShowFps(saveData.showFps);
+    engine.setAutoPickPerks(saveData.autoPickPerks);
     updateMuteIcons();
     syncPerformanceControls();
     renderHangar();
@@ -1055,6 +1211,14 @@ function launchSortie() {
   const ship = getActiveShip();
   const custom = getShipCustomization(saveData, ship.id);
 
+  aiPerkMeta.clear();
+  resetSelfDestructArm();
+  lastSectorText = '';
+  lastSectorBonusText = '';
+  lastSectorBonusVisible = false;
+  el.sectorText.textContent = 'SEC 0,0 • OBSIDIAN VOID';
+  el.sectorBonus.style.display = 'none';
+
   el.menuOverlay.classList.add('hidden');
   el.perkOverlay.classList.add('hidden');
   el.pauseOverlay.classList.add('hidden');
@@ -1066,12 +1230,14 @@ function launchSortie() {
 
   engine.startRun(ship, custom, {
     quality: saveData.quality,
-    showFps: saveData.showFps
+    showFps: saveData.showFps,
+    autoPickPerks: saveData.autoPickPerks
   });
 }
 
 function returnToMenu() {
   SFX.uiClick();
+  resetSelfDestructArm();
   engine.stopToMenu();
   el.hud.style.display = 'none';
   el.pauseOverlay.classList.add('hidden');
@@ -1089,6 +1255,27 @@ el.restartFromPauseBtn.addEventListener('click', launchSortie);
 el.goHangarBtn.addEventListener('click', returnToMenu);
 el.quitToMenuBtn.addEventListener('click', returnToMenu);
 
+el.selfDestructBtn.addEventListener('click', () => {
+  const snap = engine.getRunSnapshot();
+  const pending = snap.pendingCredits ?? engine.getPendingCredits?.() ?? 0;
+  lastPendingCredits = Math.max(0, Math.round(pending));
+
+  if (!selfDestructArmed) {
+    selfDestructArmed = true;
+    updateSelfDestructButton(lastPendingCredits);
+    SFX.uiClick();
+    if (selfDestructResetTimer !== null) clearTimeout(selfDestructResetTimer);
+    selfDestructResetTimer = setTimeout(() => {
+      resetSelfDestructArm();
+    }, 3500);
+    return;
+  }
+
+  resetSelfDestructArm();
+  el.pauseOverlay.classList.add('hidden');
+  engine.selfDestruct();
+});
+
 el.pauseBtn.addEventListener('click', () => {
   SFX.uiClick();
   engine.pause();
@@ -1096,6 +1283,7 @@ el.pauseBtn.addEventListener('click', () => {
 
 el.resumeBtn.addEventListener('click', () => {
   SFX.uiClick();
+  resetSelfDestructArm();
   engine.resume();
 });
 

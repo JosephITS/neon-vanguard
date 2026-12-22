@@ -48,6 +48,10 @@
           <div class="pill pill-gold">SCORE <span id="scoreText">0</span></div>
           <div id="comboPill" class="pill pill-pink" style="display:none;">×<span id="comboText">1</span></div>
           <div id="buffPill" class="pill pill-buff" style="display:none;"></div>
+          <div id="sectorPill" class="pill pill-sector">
+            <span id="sectorText">SEC 0,0 • OBSIDIAN VOID</span>
+            <span id="sectorBonus" class="sector-bonus" style="display:none;">×1.0 ✦</span>
+          </div>
           <div id="fpsPill" class="pill pill-fps" style="display:none;">60 FPS</div>
         </div>
 
@@ -82,9 +86,9 @@
   <div id="menuOverlay" class="overlay">
     <div class="panel">
       <div class="logo-wrap">
-        <div class="logo-badge">v2 • 360° Roguelike Arcade Survival</div>
+        <div class="logo-badge">v3 • Infinite Open-World AI Roguelike</div>
         <h1 class="logo-title">NEON VANGUARD</h1>
-        <p class="logo-sub">Customize wings &amp; neon liveries. Draft 26 perks &amp; risky Overclocks. Crush 5 distinct bosses.</p>
+        <p class="logo-sub">Explore endless cosmic sectors, draft on-the-spot AI perks, fight fused super-ships &amp; customize 6 shaded crafts.</p>
       </div>
 
       <div class="meta-bar">
@@ -194,29 +198,34 @@
         <div class="settings-card">
           <div class="settings-title">GRAPHICS &amp; PERFORMANCE</div>
           <div class="quality-group" role="group" aria-label="Graphics Quality">
-            <button type="button" class="quality-btn active" data-quality="auto">⚡ Auto</button>
-            <button type="button" class="quality-btn" data-quality="high">✨ High</button>
-            <button type="button" class="quality-btn" data-quality="performance">🚀 Max FPS</button>
+            <button type="button" class="quality-btn active" data-quality="auto">⚡ Auto (Native Hz)</button>
+            <button type="button" class="quality-btn" data-quality="high">✨ High Detail</button>
+            <button type="button" class="quality-btn" data-quality="performance">🚀 120 FPS Turbo</button>
           </div>
           <label class="toggle-row" for="guideShowFpsToggle">
             <span>Show Live FPS Counter</span>
             <input id="guideShowFpsToggle" class="toggle-switch show-fps-toggle" type="checkbox" />
           </label>
+          <label class="toggle-row" for="guideAutoPickToggle">
+            <span>Auto-Pick Perks (No Pause)</span>
+            <input id="guideAutoPickToggle" class="toggle-switch auto-pick-toggle" type="checkbox" />
+          </label>
         </div>
 
         <div class="stat-card guide-block">
-          <div class="guide-heading" style="color:#38bdf8;">FLIGHT &amp; COMBAT</div>
-          <div>• <strong>Touch &amp; Drag</strong> anywhere (or use <strong>WASD / Arrows</strong>) to steer in 360°.</div>
-          <div>• Your craft <strong>auto-aims and fires</strong> at incoming hostiles.</div>
-          <div>• Tap <strong>DASH</strong> (or press <strong>Space</strong>) for an invulnerable thruster boost.</div>
+          <div class="guide-heading" style="color:#38bdf8;">OPEN-WORLD SECTORS &amp; SUPPLY VAULTS</div>
+          <div>• <strong>Touch &amp; Drag</strong> anywhere (or <strong>WASD / Arrows</strong>) to fly endlessly in 360° with no walls. Tap <strong>DASH</strong> (<strong>Space</strong>) for an invulnerable boost.</div>
+          <div>• Cross <strong>5 Cosmic Biomes</strong>, shatter asteroids, and capture glowing <strong>Derelict Supply Vaults</strong> for bonus credits &amp; tactical orbs. Deeper sectors boost your <strong>Credit Multiplier</strong> up to <strong>×2.2 ✦</strong>.</div>
 
-          <div class="guide-heading" style="color:#fde047;">v2 PERKS, OVERCLOCKS &amp; PICKUPS</div>
-          <div>• Collect bright dark-haloed <strong>XP Shards</strong> to draft from <strong>26 stackable perks</strong> — including Orbital Sweep Lasers, Tesla Mines, Black Holes, Aegis Shields, Wingmen &amp; Phantom Decoys.</div>
-          <div>• Watch for <strong>⚠ OVERCLOCK</strong> cards: massive power boosts paired with tactical drawbacks.</div>
-          <div>• Elites &amp; bosses drop <strong>Tactical Orbs</strong>: Magnet Storm, Overdrive Frenzy, EMP Nova Core, and Repair Crates.</div>
+          <div class="guide-heading" style="color:#c084fc;">AI-SYNTHESIZED PERKS &amp; EVOLVING ENEMIES</div>
+          <div>• Every level-up &amp; reroll synthesizes a unique offline <strong>✦ AI SYNTH</strong> or high-risk <strong>✦ AI MUTATION</strong> perk tailored to your build alongside 26 perks &amp; <strong>⚠ OVERCLOCK</strong> mods.</div>
+          <div>• Every 2 waves, <strong>AI-Evolved Enemies</strong> adapt to your playstyle with mutations (Blink, Mortar, Shields, Splits). Keep moving to avoid orbital artillery!</div>
 
-          <div class="guide-heading" style="color:#f472b6;">5 BOSSES &amp; CRAFT CUSTOMIZER</div>
-          <div>• Defeat unique multi-phase Wave Bosses every 3 waves and customize any unlocked craft's <strong>wings</strong> and <strong>4-part neon colors</strong> in the Hangar.</div>
+          <div class="guide-heading" style="color:#fde047;">ENEMY SWARM FUSION &amp; BOSSES</div>
+          <div>• From Wave 2, nearby hostiles tether and merge into composite <strong>Fused Super-Ships</strong> — break their link early or down them for huge payouts. Multi-phase Bosses arrive every 3 waves.</div>
+
+          <div class="guide-heading" style="color:#fb923c;">PAUSE SELF-DESTRUCT &amp; BANKING</div>
+          <div>• Need to finish a long run? Open <strong>Pause</strong> and 2-tap <strong>💥 SELF-DESTRUCT &amp; BANK</strong> to detonate your ship and keep <strong>all</strong> earned credits, score, unlocks &amp; leaderboard records.</div>
         </div>
       </div>
 
@@ -249,20 +258,25 @@
       <div class="settings-card">
         <div class="settings-title">GRAPHICS &amp; PERFORMANCE</div>
         <div class="quality-group" role="group" aria-label="Graphics Quality">
-          <button type="button" class="quality-btn active" data-quality="auto">⚡ Auto</button>
-          <button type="button" class="quality-btn" data-quality="high">✨ High</button>
-          <button type="button" class="quality-btn" data-quality="performance">🚀 Max FPS</button>
+          <button type="button" class="quality-btn active" data-quality="auto">⚡ Auto (Native Hz)</button>
+          <button type="button" class="quality-btn" data-quality="high">✨ High Detail</button>
+          <button type="button" class="quality-btn" data-quality="performance">🚀 120 FPS Turbo</button>
         </div>
         <label class="toggle-row" for="pauseShowFpsToggle">
           <span>Show Live FPS Counter</span>
           <input id="pauseShowFpsToggle" class="toggle-switch show-fps-toggle" type="checkbox" />
         </label>
+        <label class="toggle-row" for="pauseAutoPickToggle">
+          <span>Auto-Pick Perks (No Pause)</span>
+          <input id="pauseAutoPickToggle" class="toggle-switch auto-pick-toggle" type="checkbox" />
+        </label>
       </div>
 
       <button id="resumeBtn" class="btn-primary" type="button">RESUME FLIGHT</button>
+      <button id="selfDestructBtn" class="btn-self-destruct" type="button">💥 SELF-DESTRUCT &amp; BANK (+0 ✦)</button>
       <div class="btn-row">
         <button id="restartFromPauseBtn" class="btn-secondary" type="button">RESTART RUN</button>
-        <button id="quitToMenuBtn" class="btn-secondary" type="button">HANGAR MENU</button>
+        <button id="quitToMenuBtn" class="btn-secondary btn-subtle-abandon" type="button">Abandon Run (No Credits)</button>
       </div>
     </div>
   </div>

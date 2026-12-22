@@ -1,19 +1,20 @@
 /**
- * Neon Vanguard v2 — Offscreen Sprite & Stamp Bank
- * Zero ctx.shadowBlur in runtime render loop: all glows, high-contrast collectibles,
- * bullets, drones, mines, and subtle nebula backdrops are pre-baked onto offscreen
- * canvases with radial gradients and bold dark backing halos (#020617) for crisp
- * 60–120 FPS mobile rendering and instant visual readability.
+ * Neon Vanguard v3 — Offscreen Sprite & Stamp Bank
+ * Zero canvas blur filters in runtime render loop: all glows, high-contrast collectibles,
+ * bullets, drones, mines, 5 biome nebulae, distant shaded planets & ringed moons,
+ * drifting station wrecks, rocky shaded asteroids, and multi-stage explosion stamps
+ * (thermal flash, fireball puffs, dark smoke clouds, ember sparks) are pre-baked onto
+ * offscreen canvases for 120+ FPS mobile rendering and instant visual readability.
  */
 
 const BAKE_SCALE = 2; // HiDPI 2x offscreen baking for crispness on mobile screens
 
-function makeCanvas(logicalW, logicalH = logicalW) {
+function makeCanvas(logicalW, logicalH = logicalW, scale = BAKE_SCALE) {
   const c = document.createElement('canvas');
-  c.width = Math.ceil(logicalW * BAKE_SCALE);
-  c.height = Math.ceil(logicalH * BAKE_SCALE);
+  c.width = Math.ceil(logicalW * scale);
+  c.height = Math.ceil(logicalH * scale);
   const ctx = c.getContext('2d');
-  ctx.scale(BAKE_SCALE, BAKE_SCALE);
+  ctx.scale(scale, scale);
   return {
     canvas: c,
     ctx,
@@ -65,10 +66,8 @@ function bakeXpSmall() {
   const { ctx, half } = sp;
   const cx = half, cy = half;
 
-  // Soft electric lime outer glow
   drawRadialAura(ctx, cx, cy, 4, 15, '#a3e635', 0.65);
 
-  // Bold dark backing halo (#020617) so it pops against deep space
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -81,7 +80,6 @@ function bakeXpSmall() {
   ctx.closePath();
   ctx.fill();
 
-  // Electric lime-green hexagonal capsule
   const hexGrad = ctx.createLinearGradient(cx, cy - 8, cx, cy + 8);
   hexGrad.addColorStop(0, '#d9f99d');
   hexGrad.addColorStop(0.45, '#a3e635');
@@ -102,7 +100,6 @@ function bakeXpSmall() {
   ctx.lineWidth = 1.25;
   ctx.stroke();
 
-  // Bright white inner core bar
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(cx, cy, 2.7, 0, Math.PI * 2);
@@ -122,14 +119,12 @@ function bakeXpMed() {
 
   drawRadialAura(ctx, cx, cy, 5, 19, '#22d3ee', 0.7);
 
-  // Subtle outer energy ring
   ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.arc(cx, cy, 13.2, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Bold dark backing halo
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
@@ -143,7 +138,6 @@ function bakeXpMed() {
   ctx.closePath();
   ctx.fill();
 
-  // Golden-cyan 4-point energy cell
   const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, 10.5);
   grad.addColorStop(0, '#fef9c3');
   grad.addColorStop(0.42, '#fde047');
@@ -166,7 +160,6 @@ function bakeXpMed() {
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  // Crisp hot core
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(cx, cy, 3.1, 0, Math.PI * 2);
@@ -186,14 +179,12 @@ function bakeXpLarge() {
 
   drawRadialAura(ctx, cx, cy, 6, 23, '#34d399', 0.78);
 
-  // Outer emerald-gold beacon ring
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(cx, cy, 16.5, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Dark backing octagon/diamond
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.moveTo(cx, cy - 14.5);
@@ -203,7 +194,6 @@ function bakeXpLarge() {
   ctx.closePath();
   ctx.fill();
 
-  // Octahedral crystal facets (emerald & radiant gold)
   const topLeft = ctx.createLinearGradient(cx - 10, cy - 12, cx, cy);
   topLeft.addColorStop(0, '#fef08a');
   topLeft.addColorStop(1, '#34d399');
@@ -239,7 +229,6 @@ function bakeXpLarge() {
   ctx.closePath();
   ctx.fill();
 
-  // Crisp bright rim
   ctx.strokeStyle = '#fef9c3';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -250,7 +239,6 @@ function bakeXpLarge() {
   ctx.closePath();
   ctx.stroke();
 
-  // Radiant center gem core
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.moveTo(cx, cy - 4.5);
@@ -273,13 +261,11 @@ function bakeCredit() {
 
   drawRadialAura(ctx, cx, cy, 5, 19, '#fbbf24', 0.72);
 
-  // Bold dark backing rim
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.arc(cx, cy, 12.2, 0, Math.PI * 2);
   ctx.fill();
 
-  // Metallic gold coin body
   const coinGrad = ctx.createLinearGradient(cx - 9, cy - 9, cx + 9, cy + 9);
   coinGrad.addColorStop(0, '#fef9c3');
   coinGrad.addColorStop(0.35, '#facc15');
@@ -290,21 +276,18 @@ function bakeCredit() {
   ctx.arc(cx, cy, 9.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Inner embossed coin ring
   ctx.strokeStyle = '#92400e';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
   ctx.arc(cx, cy, 7.6, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Outer specular rim
   ctx.strokeStyle = '#fef08a';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.arc(cx, cy, 9.7, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Crisp bright 4-point star (✦) emblem
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
@@ -346,12 +329,10 @@ function bakeRepair(size = 44) {
     ctx.closePath();
   };
 
-  // Bold dark backing halo
   ctx.fillStyle = '#020617';
   drawRoundRect(cx - 13 * s, cy - 13 * s, 26 * s, 26 * s, 6 * s);
   ctx.fill();
 
-  // Deep emerald crate interior
   const crateGrad = ctx.createLinearGradient(cx, cy - 10 * s, cx, cy + 10 * s);
   crateGrad.addColorStop(0, '#10b981');
   crateGrad.addColorStop(1, '#047857');
@@ -359,12 +340,10 @@ function bakeRepair(size = 44) {
   drawRoundRect(cx - 10.5 * s, cy - 10.5 * s, 21 * s, 21 * s, 4.5 * s);
   ctx.fill();
 
-  // Bright emerald neon border
   ctx.strokeStyle = '#86efac';
   ctx.lineWidth = 1.7 * s;
   ctx.stroke();
 
-  // Bold white medical cross with subtle dark outline
   ctx.fillStyle = '#020617';
   ctx.fillRect(cx - 7.5 * s, cy - 3.3 * s, 15 * s, 6.6 * s);
   ctx.fillRect(cx - 3.3 * s, cy - 7.5 * s, 6.6 * s, 15 * s);
@@ -393,16 +372,13 @@ function bakeTacticalPickup(kind) {
     nuke:   { main: '#f43f5e', light: '#ffe4e6', dark: '#9f1239' }
   }[kind] || { main: '#38bdf8', light: '#e0f2fe', dark: '#0369a1' };
 
-  // Large radiant aura
   drawRadialAura(ctx, cx, cy, 8, 27, palette.main, 0.85);
 
-  // Dark contrast halo
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.arc(cx, cy, 17.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // Inner metallic dark orb fill
   const orbGrad = ctx.createRadialGradient(cx - 4, cy - 5, 2, cx, cy, 15);
   orbGrad.addColorStop(0, palette.dark);
   orbGrad.addColorStop(1, '#090d1f');
@@ -411,25 +387,21 @@ function bakeTacticalPickup(kind) {
   ctx.arc(cx, cy, 14.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Bright neon beacon rim
   ctx.strokeStyle = palette.main;
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.arc(cx, cy, 14.8, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Inner specular hairline ring
   ctx.strokeStyle = palette.light;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, 12.2, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Crisp icon per tactical pickup
   ctx.save();
   ctx.translate(cx, cy);
   if (kind === 'magnet') {
-    // Bold U-shaped horseshoe magnet
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 4;
     ctx.lineCap = 'butt';
@@ -441,13 +413,11 @@ function bakeTacticalPickup(kind) {
     ctx.lineTo(6.2, -5.5);
     ctx.stroke();
 
-    // Red/cyan magnet tips
     ctx.fillStyle = '#38bdf8';
     ctx.fillRect(-8.3, -6.5, 4.2, 3.2);
     ctx.fillStyle = '#f43f5e';
     ctx.fillRect(4.1, -6.5, 4.2, 3.2);
   } else if (kind === 'frenzy') {
-    // Crisp high-voltage lightning bolt
     ctx.fillStyle = '#fef08a';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1;
@@ -462,7 +432,6 @@ function bakeTacticalPickup(kind) {
     ctx.fill();
     ctx.stroke();
   } else if (kind === 'nuke') {
-    // EMP Nova 8-point shock star + core
     ctx.fillStyle = '#ffe4e6';
     ctx.beginPath();
     for (let i = 0; i < 16; i++) {
@@ -500,13 +469,11 @@ function bakeDrone() {
 
   drawRadialAura(ctx, cx, cy, 4, 17, '#22d3ee', 0.72);
 
-  // Dark contrast halo
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.arc(cx, cy, 12.2, 0, Math.PI * 2);
   ctx.fill();
 
-  // 6-blade saw star
   ctx.fillStyle = '#67e8f9';
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1.25;
@@ -523,7 +490,6 @@ function bakeDrone() {
   ctx.fill();
   ctx.stroke();
 
-  // Hub
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
   ctx.arc(cx, cy, 3.4, 0, Math.PI * 2);
@@ -546,13 +512,11 @@ function bakeMine() {
 
   drawRadialAura(ctx, cx, cy, 5, 19, '#38bdf8', 0.65);
 
-  // Dark backing silhouette + prongs
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.arc(cx, cy, 11.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // 4 Tesla prongs
   ctx.strokeStyle = '#7dd3fc';
   ctx.lineWidth = 2.2;
   for (let i = 0; i < 4; i++) {
@@ -567,7 +531,6 @@ function bakeMine() {
     ctx.fill();
   }
 
-  // Octagonal casing
   ctx.fillStyle = '#1e293b';
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 1.7;
@@ -576,7 +539,6 @@ function bakeMine() {
   ctx.fill();
   ctx.stroke();
 
-  // Bright cyan-white Tesla core
   ctx.fillStyle = '#38bdf8';
   ctx.beginPath();
   ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
@@ -589,27 +551,34 @@ function bakeMine() {
   return sp;
 }
 
+/* =========================================================
+   v3: RICH LAYERED SPACE BACKGROUNDS (5 BIOME NEBULAE,
+   DISTANT SHADED PLANETS & RINGED MOONS, STATION WRECKS,
+   DESTRUCTIBLE SHADED ROCKY ASTEROIDS)
+   ========================================================= */
+
 /**
- * Pre-rendered subtle space nebula backdrop (drawn once on a 512x512 offscreen canvas
- * and composited calmly behind the playfield so foreground sprites pop).
+ * Bake a calm multi-tone nebula cloud tile for one of the 5 cosmic biomes.
+ * Low-contrast deep tones ensure gameplay projectiles & collectibles stay razor-clear.
  */
-function bakeNebulaBackdrop() {
+function bakeBiomeNebula(palette) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
 
   const blobs = [
-    { x: 140, y: 150, r: 190, color: 'rgba(30, 27, 75, 0.22)' },
-    { x: 380, y: 130, r: 170, color: 'rgba(23, 37, 84, 0.18)' },
-    { x: 280, y: 360, r: 210, color: 'rgba(49, 16, 72, 0.14)' },
-    { x: 110, y: 390, r: 150, color: 'rgba(15, 38, 70, 0.16)' }
+    { x: 135, y: 145, r: 195, rgb: palette[0], a: 0.24 },
+    { x: 385, y: 130, r: 175, rgb: palette[1], a: 0.20 },
+    { x: 275, y: 360, r: 215, rgb: palette[2], a: 0.18 },
+    { x: 110, y: 390, r: 155, rgb: palette[1], a: 0.16 },
+    { x: 360, y: 325, r: 140, rgb: palette[3], a: 0.14 }
   ];
 
   for (const b of blobs) {
-    const g = ctx.createRadialGradient(b.x, b.y, 10, b.x, b.y, b.r);
-    g.addColorStop(0, b.color);
-    g.addColorStop(0.6, b.color.replace(/[\d.]+\)$/, '0.05)'));
+    const g = ctx.createRadialGradient(b.x, b.y, 12, b.x, b.y, b.r);
+    g.addColorStop(0, `rgba(${b.rgb}, ${b.a})`);
+    g.addColorStop(0.55, `rgba(${b.rgb}, ${(b.a * 0.34).toFixed(3)})`);
     g.addColorStop(1, 'rgba(4, 6, 15, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -617,7 +586,498 @@ function bakeNebulaBackdrop() {
     ctx.fill();
   }
 
+  // Subtle wispy dust filaments
+  ctx.strokeStyle = `rgba(${palette[3]}, 0.06)`;
+  ctx.lineWidth = 18;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(40, 210);
+  ctx.quadraticCurveTo(210, 120, 440, 260);
+  ctx.stroke();
+
+  ctx.strokeStyle = `rgba(${palette[0]}, 0.055)`;
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(85, 420);
+  ctx.quadraticCurveTo(260, 320, 465, 385);
+  ctx.stroke();
+
   return c;
+}
+
+/**
+ * Bake a distant shaded planet or ringed moon onto an offscreen canvas.
+ * Uses lit hemisphere gradients, dark terminator shading, atmospheric limb rim,
+ * surface cloud bands or craters, and optional tilted planetary rings.
+ */
+function bakePlanet(spec) {
+  const size = spec.hasRings ? 256 : 192;
+  const sp = makeCanvas(size, size, 1); // 1x offscreen is plenty for soft distant planets
+  const { ctx, half } = sp;
+  const cx = half;
+  const cy = half;
+  const r = spec.radius || 58;
+
+  // 1) Soft atmospheric halo
+  const halo = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.28, r * 0.5, cx, cy, r * 1.48);
+  halo.addColorStop(0, `rgba(${spec.atmoRgb}, 0.22)`);
+  halo.addColorStop(0.65, `rgba(${spec.atmoRgb}, 0.08)`);
+  halo.addColorStop(1, `rgba(${spec.atmoRgb}, 0)`);
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.48, 0, Math.PI * 2);
+  ctx.fill();
+
+  const drawRings = (frontHalf) => {
+    if (!spec.hasRings) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(spec.ringTilt || -0.34);
+    const startA = frontHalf ? 0 : Math.PI;
+    const endA = frontHalf ? Math.PI : Math.PI * 2;
+
+    // Outer dusty ring band
+    ctx.strokeStyle = `rgba(${spec.ringRgb}, ${frontHalf ? 0.34 : 0.22})`;
+    ctx.lineWidth = r * 0.22;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.82, r * 0.44, 0, startA, endA);
+    ctx.stroke();
+
+    // Crisp inner bright ringlet
+    ctx.strokeStyle = `rgba(${spec.ringHighlightRgb || spec.ringRgb}, ${frontHalf ? 0.48 : 0.26})`;
+    ctx.lineWidth = r * 0.07;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.52, r * 0.36, 0, startA, endA);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // Back half of planetary rings
+  drawRings(false);
+
+  // 2) Planet body with lit/dark hemisphere shading
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+
+  const bodyGrad = ctx.createRadialGradient(
+    cx - r * 0.38,
+    cy - r * 0.36,
+    r * 0.08,
+    cx + r * 0.12,
+    cy + r * 0.14,
+    r * 1.18
+  );
+  bodyGrad.addColorStop(0, spec.litColor);
+  bodyGrad.addColorStop(0.48, spec.midColor);
+  bodyGrad.addColorStop(0.84, spec.darkColor);
+  bodyGrad.addColorStop(1, '#040712');
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+  // Surface details: gas giant bands or rocky craters
+  if (spec.style === 'banded') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(spec.bandTilt || -0.22);
+    for (let i = -3; i <= 3; i++) {
+      ctx.fillStyle = i % 2 === 0 ? `rgba(${spec.bandRgb}, 0.18)` : 'rgba(6, 10, 24, 0.16)';
+      ctx.fillRect(-r * 1.15, i * (r * 0.24) - r * 0.06, r * 2.3, r * 0.13);
+    }
+    ctx.restore();
+  } else {
+    const craters = [
+      { ox: -0.32, oy: -0.22, cr: 0.17 },
+      { ox: 0.14, oy: -0.34, cr: 0.11 },
+      { ox: -0.1, oy: 0.2, cr: 0.22 },
+      { ox: 0.3, oy: 0.08, cr: 0.14 },
+      { ox: -0.44, oy: 0.18, cr: 0.09 }
+    ];
+    for (const c of craters) {
+      const x = cx + c.ox * r;
+      const y = cy + c.oy * r;
+      const cr = c.cr * r;
+      ctx.fillStyle = 'rgba(4, 7, 18, 0.28)';
+      ctx.beginPath();
+      ctx.arc(x, y, cr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${spec.atmoRgb}, 0.2)`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, cr, Math.PI * 0.85, Math.PI * 1.75);
+      ctx.stroke();
+    }
+  }
+
+  // Deep terminator crescent shadow for 3D planetary roundness
+  const shadowGrad = ctx.createRadialGradient(
+    cx - r * 0.55,
+    cy - r * 0.45,
+    r * 0.35,
+    cx + r * 0.22,
+    cy + r * 0.22,
+    r * 1.15
+  );
+  shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  shadowGrad.addColorStop(0.58, 'rgba(4, 6, 16, 0.22)');
+  shadowGrad.addColorStop(0.85, 'rgba(3, 5, 14, 0.72)');
+  shadowGrad.addColorStop(1, 'rgba(2, 4, 12, 0.92)');
+  ctx.fillStyle = shadowGrad;
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+  // Subtle lit atmospheric rim crescent
+  ctx.strokeStyle = `rgba(${spec.atmoRgb}, 0.45)`;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 1.2, Math.PI * 0.72, Math.PI * 1.72);
+  ctx.stroke();
+  ctx.restore();
+
+  // Front half of planetary rings
+  drawRings(true);
+
+  return sp;
+}
+
+/**
+ * Bake mid-background drifting space station wrecks / derelict hull fragments.
+ */
+function bakeSpaceWreck(variant) {
+  const sp = makeCanvas(96, 96, 1);
+  const { ctx, half } = sp;
+  ctx.save();
+  ctx.translate(half, half);
+
+  if (variant === 0) {
+    // Broken solar-truss satellite wreck
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-36, -6);
+    ctx.lineTo(34, 8);
+    ctx.moveTo(-14, -22);
+    ctx.lineTo(-4, 24);
+    ctx.stroke();
+
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(-38, -14, 22, 12);
+    ctx.strokeRect(-38, -14, 22, 12);
+    ctx.fillRect(14, 2, 22, 12);
+    ctx.strokeRect(14, 2, 22, 12);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#475569';
+    ctx.stroke();
+
+    // Dim amber derelict beacon dot
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.55)';
+    ctx.beginPath();
+    ctx.arc(2, -2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === 1) {
+    // Cracked cruiser bulkhead plating
+    ctx.fillStyle = '#141e33';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-32, -16);
+    ctx.lineTo(18, -24);
+    ctx.lineTo(30, -2);
+    ctx.lineTo(12, 10);
+    ctx.lineTo(22, 24);
+    ctx.lineTo(-18, 20);
+    ctx.lineTo(-26, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#0b1120';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-18, -12);
+    ctx.lineTo(14, 8);
+    ctx.moveTo(4, -20);
+    ctx.lineTo(-6, 16);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.fillRect(-10, -4, 7, 3);
+  } else {
+    // Broken ring-station segment
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, -0.8, 1.7);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 33, -0.8, 1.7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, -0.8, 1.7);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+    ctx.beginPath();
+    ctx.arc(20, 19, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+  return sp;
+}
+
+/**
+ * Bake destructible rocky shaded space asteroid variants with dark outline,
+ * faceted basalt shading, craters, and subtle mineral veins.
+ */
+function bakeAsteroid(variant) {
+  const sp = makeCanvas(80, 80);
+  const { ctx, half } = sp;
+  const cx = half;
+  const cy = half;
+  const r = 30;
+
+  const presets = [
+    { pts: [1.0, 0.86, 1.04, 0.78, 0.96, 1.05, 0.84, 0.94, 0.88], lit: '#64748b', mid: '#334155', dark: '#1e293b', vein: '#38bdf8' },
+    { pts: [0.92, 1.06, 0.82, 0.98, 1.04, 0.88, 0.95, 0.80, 1.02], lit: '#78716c', mid: '#44403c', dark: '#292524', vein: '#f59e0b' },
+    { pts: [1.04, 0.84, 0.94, 1.06, 0.82, 0.92, 1.02, 0.88, 0.90], lit: '#6b7280', mid: '#374151', dark: '#1f2937', vein: '#34d399' },
+    { pts: [0.88, 1.02, 0.96, 0.82, 1.06, 0.92, 0.84, 1.04, 0.94], lit: '#71717a', mid: '#3f3f46', dark: '#18181b', vein: '#c084fc' }
+  ];
+  const cfg = presets[variant % presets.length];
+  const n = cfg.pts.length;
+
+  const tracePoly = (scale) => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const rr = r * cfg.pts[i] * scale;
+      const x = cx + Math.cos(a) * rr;
+      const y = cy + Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
+
+  // Dark contrast outline
+  ctx.fillStyle = '#020617';
+  tracePoly(1.09);
+  ctx.fill();
+
+  // Shaded rocky body
+  const rockGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+  rockGrad.addColorStop(0, cfg.lit);
+  rockGrad.addColorStop(0.52, cfg.mid);
+  rockGrad.addColorStop(1, cfg.dark);
+  ctx.fillStyle = rockGrad;
+  tracePoly(1.0);
+  ctx.fill();
+
+  // Clip interior for faceted ridge planes, craters & glowing ore veins
+  ctx.save();
+  tracePoly(1.0);
+  ctx.clip();
+
+  // Lit upper-left facet plane
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(cx - r, cy - r);
+  ctx.lineTo(cx + r * 0.55, cy - r * 0.8);
+  ctx.lineTo(cx - r * 0.12, cy + r * 0.08);
+  ctx.lineTo(cx - r * 0.9, cy + r * 0.35);
+  ctx.closePath();
+  ctx.fill();
+
+  // Deep shaded lower-right ridge
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.38)';
+  ctx.beginPath();
+  ctx.moveTo(cx + r, cy + r);
+  ctx.lineTo(cx + r * 0.85, cy - r * 0.25);
+  ctx.lineTo(cx - r * 0.05, cy + r * 0.1);
+  ctx.lineTo(cx - r * 0.4, cy + r);
+  ctx.closePath();
+  ctx.fill();
+
+  // Craters
+  const craters = [
+    { x: cx - 8, y: cy - 6, cr: 6.2 },
+    { x: cx + 9, y: cy + 5, cr: 5.0 },
+    { x: cx - 3, y: cy + 12, cr: 3.8 }
+  ];
+  for (const cr of craters) {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+    ctx.beginPath();
+    ctx.arc(cr.x, cr.y, cr.cr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.22)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(cr.x, cr.y, cr.cr, Math.PI * 0.75, Math.PI * 1.75);
+    ctx.stroke();
+  }
+
+  // Subtle mineral ore fissure
+  ctx.strokeStyle = cfg.vein;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, cy + 4);
+  ctx.lineTo(cx - 2, cy - 2);
+  ctx.lineTo(cx + 8, cy - 9);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // Crisp rocky specular rim
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+  ctx.lineWidth = 1.4;
+  tracePoly(0.99);
+  ctx.stroke();
+
+  return sp;
+}
+
+/* =========================================================
+   v3: REALISTIC-LEANING MULTI-STAGE EXPLOSION STAMPS
+   (Fireball Puffs, Dark Dissipating Smoke, Thermal Flash, Embers)
+   ========================================================= */
+
+/**
+ * Soft fiery fireball puff stamp (0: bright yellow-amber, 1: rich orange, 2: deep ember red-orange).
+ */
+function bakeFireballPuff(variant = 0) {
+  const sp = makeCanvas(64, 64);
+  const { ctx, half } = sp;
+  const cx = half;
+  const cy = half;
+
+  const palettes = [
+    { core: '255, 251, 214', mid: '251, 191, 36', outer: '234, 88, 12' },
+    { core: '254, 240, 138', mid: '249, 115, 22', outer: '194, 65, 12' },
+    { core: '253, 186, 116', mid: '234, 88, 12', outer: '153, 27, 27' }
+  ];
+  const pal = palettes[variant % palettes.length];
+
+  // Multi-lobe turbulent fire cloud so it looks organic instead of a plain circle
+  const lobes = [
+    { ox: 0, oy: 0, r: 28 },
+    { ox: -7, oy: -5, r: 19 },
+    { ox: 8, oy: -4, r: 18 },
+    { ox: -4, oy: 7, r: 17 },
+    { ox: 6, oy: 6, r: 16 }
+  ];
+
+  for (let i = 0; i < lobes.length; i++) {
+    const l = lobes[i];
+    const g = ctx.createRadialGradient(cx + l.ox, cy + l.oy, 2, cx + l.ox, cy + l.oy, l.r);
+    g.addColorStop(0, `rgba(${pal.core}, ${i === 0 ? 0.92 : 0.65})`);
+    g.addColorStop(0.38, `rgba(${pal.mid}, ${i === 0 ? 0.78 : 0.52})`);
+    g.addColorStop(0.75, `rgba(${pal.outer}, 0.28)`);
+    g.addColorStop(1, `rgba(${pal.outer}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx + l.ox, cy + l.oy, l.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return sp;
+}
+
+/**
+ * Dark billowing dissipating smoke cloud stamp (for post-explosion smoke & low-HP ship smoke).
+ */
+function bakeSmokePuff(variant = 0) {
+  const sp = makeCanvas(64, 64);
+  const { ctx, half } = sp;
+  const cx = half;
+  const cy = half;
+
+  const baseRgb = variant === 0 ? '30, 41, 59' : '51, 65, 85';
+  const rimRgb = variant === 0 ? '15, 23, 42' : '30, 41, 59';
+
+  const lobes = [
+    { ox: 0, oy: 0, r: 27 },
+    { ox: -8, oy: -4, r: 20 },
+    { ox: 7, oy: -6, r: 18 },
+    { ox: -5, oy: 8, r: 18 },
+    { ox: 8, oy: 6, r: 17 }
+  ];
+
+  for (let i = 0; i < lobes.length; i++) {
+    const l = lobes[i];
+    const g = ctx.createRadialGradient(cx + l.ox - 2, cy + l.oy - 2, 2, cx + l.ox, cy + l.oy, l.r);
+    g.addColorStop(0, `rgba(${baseRgb}, ${i === 0 ? 0.72 : 0.48})`);
+    g.addColorStop(0.62, `rgba(${rimRgb}, 0.34)`);
+    g.addColorStop(1, `rgba(${rimRgb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx + l.ox, cy + l.oy, l.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return sp;
+}
+
+/**
+ * White-hot thermal flash core stamp (brief intense detonation flash on impact/kill).
+ */
+function bakeThermalFlash() {
+  const sp = makeCanvas(72, 72);
+  const { ctx, half } = sp;
+  const cx = half;
+  const cy = half;
+
+  const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, 34);
+  g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  g.addColorStop(0.25, 'rgba(255, 252, 230, 0.94)');
+  g.addColorStop(0.55, 'rgba(251, 191, 36, 0.45)');
+  g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp subtle 4-point flare spikes
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 28, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 3.2, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  return sp;
+}
+
+/**
+ * Hot glowing ember spark stamp (oriented along +X so velocity angle rotates it cleanly).
+ */
+function bakeEmberSpark() {
+  const sp = makeCanvas(24, 12);
+  const { ctx, halfW, halfH } = sp;
+
+  const g = ctx.createRadialGradient(halfW, halfH, 1, halfW, halfH, 10);
+  g.addColorStop(0, 'rgba(255, 251, 214, 0.95)');
+  g.addColorStop(0.45, 'rgba(251, 146, 60, 0.65)');
+  g.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, sp.w, sp.h);
+
+  ctx.fillStyle = '#fffbeb';
+  ctx.beginPath();
+  ctx.ellipse(halfW + 1, halfH, 6.2, 1.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  return sp;
 }
 
 /**
@@ -630,7 +1090,6 @@ function bakePlayerBullet(kind, color) {
     const sp = makeCanvas(50, 20);
     const { ctx, halfW, halfH } = sp;
 
-    // Soft outer glow capsule
     const g = ctx.createRadialGradient(halfW, halfH, 2, halfW, halfH, 23);
     g.addColorStop(0, `rgba(${rgb}, 0.72)`);
     g.addColorStop(0.55, `rgba(${rgb}, 0.22)`);
@@ -648,12 +1107,10 @@ function bakePlayerBullet(kind, color) {
       ctx.closePath();
     };
 
-    // Outer beam
     ctx.fillStyle = color;
     drawCapsule(halfW - 18, halfH - 3.2, 36, 6.4, 3.2);
     ctx.fill();
 
-    // Hot white core
     ctx.fillStyle = '#ffffff';
     drawCapsule(halfW - 14, halfH - 1.4, 28, 2.8, 1.4);
     ctx.fill();
@@ -666,7 +1123,6 @@ function bakePlayerBullet(kind, color) {
 
     drawRadialAura(ctx, halfW - 2, halfH, 2, 12, color, 0.65);
 
-    // Dark outline
     ctx.fillStyle = '#020617';
     ctx.beginPath();
     ctx.moveTo(halfW + 12, halfH);
@@ -676,7 +1132,6 @@ function bakePlayerBullet(kind, color) {
     ctx.closePath();
     ctx.fill();
 
-    // Missile dart body
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.moveTo(halfW + 10, halfH);
@@ -686,7 +1141,6 @@ function bakePlayerBullet(kind, color) {
     ctx.closePath();
     ctx.fill();
 
-    // Bright warhead tip
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.moveTo(halfW + 10, halfH);
@@ -716,7 +1170,6 @@ function bakePlayerBullet(kind, color) {
     return sp;
   }
 
-  // Default energy bolt (pulse / plasma / spread / laser bolt)
   const sp = makeCanvas(30, 18);
   const { ctx, halfW, halfH } = sp;
   drawRadialAura(ctx, halfW, halfH, 2, 12, color, 0.65);
@@ -746,19 +1199,16 @@ function bakeEnemyBullet(color, radiusBucket) {
 
   drawRadialAura(ctx, half, half, r * 0.6, half - 1, color, 0.7);
 
-  // Dark contrast halo
   ctx.fillStyle = '#020617';
   ctx.beginPath();
   ctx.arc(half, half, r + 1.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Vivid threat shell
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(half, half, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // Hot white inner core
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(half, half, r * 0.48, 0, Math.PI * 2);
@@ -795,7 +1245,108 @@ export function createSpriteBank() {
 
   const drone = bakeDrone();
   const mine = bakeMine();
-  const nebula = bakeNebulaBackdrop();
+
+  // 5 Cosmic Sector Biome Nebulae (deep low-contrast palettes)
+  const biomeNebulas = [
+    // 0: Obsidian Void
+    bakeBiomeNebula(['30, 27, 75', '23, 37, 84', '49, 16, 72', '30, 64, 110']),
+    // 1: Crimson Nebula Drift
+    bakeBiomeNebula(['90, 18, 42', '68, 16, 56', '115, 29, 44', '140, 48, 62']),
+    // 2: Emerald Ion Belt
+    bakeBiomeNebula(['12, 68, 66', '15, 52, 74', '18, 84, 62', '34, 112, 108']),
+    // 3: Amber Asteroid Field
+    bakeBiomeNebula(['92, 52, 16', '58, 36, 22', '76, 42, 34', '128, 76, 24']),
+    // 4: Violet Singularity Rift
+    bakeBiomeNebula(['68, 22, 118', '42, 18, 92', '96, 24, 116', '78, 48, 152'])
+  ];
+  const nebula = biomeNebulas[0];
+
+  // Distant shaded planets & ringed moons (pre-baked once)
+  const planets = [
+    bakePlanet({
+      radius: 56,
+      litColor: '#4f7ea8',
+      midColor: '#1e3a5f',
+      darkColor: '#0c192c',
+      atmoRgb: '56, 189, 248',
+      style: 'banded',
+      bandRgb: '125, 211, 252',
+      bandTilt: -0.25,
+      hasRings: true,
+      ringTilt: -0.32,
+      ringRgb: '148, 163, 184',
+      ringHighlightRgb: '186, 230, 253'
+    }),
+    bakePlanet({
+      radius: 52,
+      litColor: '#b45349',
+      midColor: '#6b2330',
+      darkColor: '#260b16',
+      atmoRgb: '251, 113, 133',
+      style: 'cratered',
+      hasRings: false
+    }),
+    bakePlanet({
+      radius: 60,
+      litColor: '#3b8c7e',
+      midColor: '#164e4a',
+      darkColor: '#071f22',
+      atmoRgb: '52, 211, 153',
+      style: 'banded',
+      bandRgb: '110, 231, 183',
+      bandTilt: 0.18,
+      hasRings: true,
+      ringTilt: 0.28,
+      ringRgb: '94, 234, 212',
+      ringHighlightRgb: '204, 251, 241'
+    }),
+    bakePlanet({
+      radius: 48,
+      litColor: '#b88346',
+      midColor: '#6b421c',
+      darkColor: '#24140a',
+      atmoRgb: '251, 191, 36',
+      style: 'cratered',
+      hasRings: false
+    }),
+    bakePlanet({
+      radius: 58,
+      litColor: '#8652b8',
+      midColor: '#3f1e6b',
+      darkColor: '#160929',
+      atmoRgb: '192, 132, 252',
+      style: 'banded',
+      bandRgb: '216, 180, 254',
+      bandTilt: -0.15,
+      hasRings: true,
+      ringTilt: -0.4,
+      ringRgb: '192, 132, 252',
+      ringHighlightRgb: '243, 232, 255'
+    }),
+    bakePlanet({
+      radius: 44,
+      litColor: '#8b9cb3',
+      midColor: '#475569',
+      darkColor: '#172033',
+      atmoRgb: '148, 163, 184',
+      style: 'cratered',
+      hasRings: false
+    })
+  ];
+
+  // Mid-background drifting space wrecks
+  const wrecks = [bakeSpaceWreck(0), bakeSpaceWreck(1), bakeSpaceWreck(2)];
+
+  // Destructible shaded rocky space asteroids
+  const asteroids = [bakeAsteroid(0), bakeAsteroid(1), bakeAsteroid(2), bakeAsteroid(3)];
+
+  // Multi-stage realistic-leaning explosion stamps
+  const fx = {
+    fireballPuffs: [bakeFireballPuff(0), bakeFireballPuff(1), bakeFireballPuff(2)],
+    smokePuffs: [bakeSmokePuff(0), bakeSmokePuff(1)],
+    thermalFlash: bakeThermalFlash(),
+    emberSpark: bakeEmberSpark()
+  };
 
   const bulletCache = new Map();
   const enemyBulletCache = new Map();
@@ -848,6 +1399,11 @@ export function createSpriteBank() {
     drone,
     mine,
     nebula,
+    biomeNebulas,
+    planets,
+    wrecks,
+    asteroids,
+    fx,
     getBulletSprite,
     getEnemyBulletSprite,
     getGlowDot

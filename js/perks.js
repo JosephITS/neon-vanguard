@@ -1,6 +1,8 @@
 /* =========================================================
-   NEON VANGUARD v2 — TACTICAL PICKUPS & ROGUELIKE PERK POOL
+   NEON VANGUARD v3 — TACTICAL PICKUPS & ROGUELIKE PERK POOL
    ========================================================= */
+
+import { generateAiPerk, getAiPerkById } from './ai-generator.js';
 
 export const TACTICAL_PICKUPS = {
   magnet: {
@@ -519,12 +521,21 @@ function shuffle(items) {
   return arr;
 }
 
+const STATIC_PERK_BY_ID = new Map(PERKS.map((pk) => [pk.id, pk]));
+
+/**
+ * Resolve either a static curated perk or a dynamically synthesized AI perk by ID.
+ */
+export function getPerkById(id) {
+  return STATIC_PERK_BY_ID.get(id) || getAiPerkById(id) || null;
+}
+
 /**
  * Roll `count` unique eligible perk choices for the player.
- * On level >= 2, ~50% chance to include exactly 1 'cursed' Risk/Reward overclock
- * card alongside safe options (never more than 1 cursed card when safe perks exist).
+ * Every level-up draft and reroll includes at least 1 freshly synthesized unique
+ * AI perk alongside curated/cursed perks, keeping Risk/Reward cards balanced.
  */
-export function rollPerkChoices(player, count = 3) {
+export function rollPerkChoices(player, count = 3, context = {}) {
   if (count <= 0) return [];
 
   const owned = player?.perks || {};
@@ -537,8 +548,21 @@ export function rollPerkChoices(player, count = 3) {
   const picks = [];
   const pickedIds = new Set();
 
-  const includeCursed = level >= 2 && cursedEligible.length > 0 && Math.random() < 0.5;
-  if (includeCursed) {
+  // Always synthesize at least 1 brand-new unique AI perk on every draft / reroll
+  const aiPerk = generateAiPerk(player, context);
+  picks.push(aiPerk);
+  pickedIds.add(aiPerk.id);
+
+  // Include at most 1 cursed Risk/Reward card (avoid stacking two cursed cards when safe picks exist)
+  const hasCursedAlready = Boolean(aiPerk.isCursed);
+  const includeStaticCursed =
+    !hasCursedAlready &&
+    count >= 3 &&
+    level >= 2 &&
+    cursedEligible.length > 0 &&
+    Math.random() < 0.45;
+
+  if (includeStaticCursed) {
     const cursedPick = cursedEligible[0];
     picks.push(cursedPick);
     pickedIds.add(cursedPick.id);
@@ -550,14 +574,22 @@ export function rollPerkChoices(player, count = 3) {
     pickedIds.add(pk.id);
   }
 
-  // Fallback if fewer than `count` safe perks remain eligible (late-game cap)
-  if (picks.length < count && !includeCursed && cursedEligible.length > 0) {
-    const cursedPick = cursedEligible[0];
-    picks.push(cursedPick);
-    pickedIds.add(cursedPick.id);
+  // Fallback if fewer than `count` safe static perks remain eligible (late-game cap):
+  // synthesize additional unique AI perks so endless runs never stall on repeats!
+  while (picks.length < count) {
+    const extraAi = generateAiPerk(player, {
+      ...context,
+      allowDrawback: !hasCursedAlready && !includeStaticCursed
+    });
+    if (!pickedIds.has(extraAi.id)) {
+      picks.push(extraAi);
+      pickedIds.add(extraAi.id);
+    } else {
+      break;
+    }
   }
 
-  // Final fallback if player has maxed nearly the entire pool
+  // Final safety fallback if ever needed
   if (picks.length < count) {
     const fallbackSafe = shuffle(PERKS.filter((pk) => !pk.isCursed && !pickedIds.has(pk.id)));
     for (const pk of fallbackSafe) {
@@ -569,3 +601,150 @@ export function rollPerkChoices(player, count = 3) {
 
   return shuffle(picks);
 }
+
+const CORE_PERK_SCORES = {
+  multishot: 60,
+  damage: 50,
+  firerate: 48,
+  laser_sweep: 48,
+  lightning: 47,
+  drones: 46,
+  wingman: 46,
+  black_hole: 45,
+  missiles: 44,
+  cryo_nova: 39,
+  crit: 39,
+  ricochet: 37,
+  mines: 37,
+  aegis_shield: 37,
+  pierce: 35,
+  emp_dash: 34,
+  hull: 33,
+  phantom_decoy: 31,
+  rear_turret: 30,
+  magnet: 28,
+  glass_cannon: 42,
+  berserker: 40,
+  heavy_ordnance: 36,
+  greed_protocol: 32,
+  blood_reactor: 38,
+  unstable_rail: 38
+};
+
+const HEAL_TEXT_RE = /heal|restore|regen|nanite|vamp|\bhp on\b|hp\/s/i;
+const DEFENSE_TEXT_RE = /shield|max hp|max hull|mitigation|armor|aegis/i;
+const DRAIN_OR_HP_LOSS_RE = /drain|-.*max.*hp|incoming damage/i;
+
+/**
+ * Smartly scores `choices` for the player's current build & hull state
+ * (used by the Pause Menu Auto-Pick Perks switch).
+ * Returns the top-scoring perk from `choices` (fallback `choices[0]`).
+ */
+export function pickRecommendedPerk(player, choices) {
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+  if (choices.length === 1) return choices[0];
+
+  const maxHp = Math.max(1, Number(player?.maxHp) || 100);
+  const hp = player?.hp !== undefined ? Number(player.hp) : maxHp;
+  const hpRatio = hp / maxHp;
+  const level = Number(player?.level) || 1;
+  const owned = player?.perks || {};
+  const critChance = Number(player?.critChance) || 0;
+  const droneCount = Number(player?.droneCount) || 0;
+  const shieldMax = Number(player?.shieldMax) || 0;
+
+  let bestPerk = choices[0];
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < choices.length; i++) {
+    const pk = choices[i];
+    if (!pk) continue;
+
+    const currentLvl = owned[pk.id] || 0;
+    const nextLvl = currentLvl + 1;
+    const isCursed = Boolean(pk.isCursed || pk.rarity === 'cursed');
+    const isAi = Boolean(pk.isAiGenerated);
+    const hints = pk.aiHints || null;
+
+    const upsideStr =
+      typeof pk.upside === 'function'
+        ? pk.upside(nextLvl) || ''
+        : typeof pk.desc === 'function'
+          ? pk.desc(nextLvl) || ''
+          : '';
+    const drawbackStr = typeof pk.drawback === 'function' ? pk.drawback(nextLvl) || '' : '';
+
+    const hasHeal =
+      pk.id === 'hull' ||
+      Boolean(hints?.hasHeal) ||
+      HEAL_TEXT_RE.test(upsideStr);
+    const hasDefense =
+      pk.id === 'hull' ||
+      pk.id === 'aegis_shield' ||
+      Boolean(hints?.hasDefense) ||
+      DEFENSE_TEXT_RE.test(upsideStr);
+
+    let score = CORE_PERK_SCORES[pk.id] ?? (isAi ? 46 : 30);
+
+    // Rarity baseline
+    if (pk.rarity === 'epic' || pk.rarity === 'ai') score += 10;
+    else if (pk.rarity === 'rare') score += 6;
+    else if (pk.rarity === 'common') score += 2;
+
+    // Build-aware AI perk scoring
+    if (isAi) {
+      if (hints?.hasProc) {
+        score += 14 + Math.min(14, (hints.procPower || 1) * 6);
+      }
+      const keys = hints?.statKeys || [];
+      if (keys.includes('extraProj')) score += 14;
+      if (keys.includes('damageMult') || keys.includes('fireRateMult')) score += 8;
+      if (keys.includes('critBundle') && critChance >= 0.2) score += 11;
+      if (keys.includes('droneOverclock') && droneCount > 0) score += 10;
+      if (keys.includes('aegisBoost') && shieldMax === 0) score += 9;
+    } else {
+      // Static perk synergies
+      if (pk.id === 'drones' && droneCount === 0) score += 10;
+      if (pk.id === 'aegis_shield' && shieldMax === 0) score += 12;
+      if (pk.id === 'crit' && critChance >= 0.2) score += 10;
+      if (pk.id === 'magnet' && level <= 4) score += 10;
+      if (pk.id === 'wingman' && currentLvl === 1) score += 10;
+      if (
+        currentLvl === 0 &&
+        (pk.id === 'multishot' || pk.id === 'laser_sweep' || pk.id === 'lightning' || pk.id === 'black_hole')
+      ) {
+        score += 8;
+      }
+    }
+
+    // Emergency survival priority when HP < 48%
+    if (hpRatio < 0.48) {
+      if (hasHeal) score += hpRatio < 0.3 ? 125 : 95;
+      else if (hasDefense) score += hpRatio < 0.3 ? 100 : 78;
+    } else if (hpRatio < 0.65 && (hasHeal || hasDefense)) {
+      score += 22;
+    }
+
+    // Strongly avoid risky cursed drawbacks when HP < 58%
+    if (isCursed) {
+      if (hpRatio < 0.48) {
+        score -= 115;
+        if (DRAIN_OR_HP_LOSS_RE.test(drawbackStr)) score -= 40;
+      } else if (hpRatio < 0.58) {
+        score -= 75;
+        if (DRAIN_OR_HP_LOSS_RE.test(drawbackStr)) score -= 30;
+      } else if (hpRatio >= 0.72) {
+        // Healthy build can capitalize on strong risk/reward mutations
+        score += 12;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestPerk = pk;
+    }
+  }
+
+  return bestPerk || choices[0];
+}
+

@@ -1,18 +1,17 @@
-# Neon Vanguard v2
+# Neon Vanguard v3
 
-A mobile-first, 360° neon synthwave roguelike arcade survival game playable offline in any phone or desktop browser (PWA).
+A mobile-first, infinite open-world 360° neon synthwave roguelike arcade survival game playable offline at native 60–120+ FPS in any phone or desktop browser (PWA).
 
-## What's New in v2
+## What's New in v3
 
-- **Interactive Craft Customizer** — Personalize every unlocked craft in the Hangar with a live animated preview:
-  - **6 Wing Configurations**: *Swept Ace*, *Stealth Delta*, *Forward-Swept*, *Quad Strike*, *Halo Ring*, and *Heavy VTOL*.
-  - **4-Zone Color Studio**: Independently color **Hull**, **Wings**, **Cockpit**, and **Glow/Thrusters** using tap-friendly neon swatches, an unlimited custom color picker, or 6 curated paint presets — saved per ship locally.
-- **24+ Stackable Perks & Risk/Reward Overclocks** — Draft classic upgrades alongside new tactical systems (*Orbital Sweep Laser*, *Tesla Shock Mines*, *Singularity Launcher*, *Aegis Energy Shield*, *Autonomous Wingman*, *Phantom Dash Decoy*) plus high-stakes **⚠ Corrupted Overclock** mods that grant massive power with bold trade-offs (*Glass Cannon Core*, *Berserker Overdrive*, *Siege Munitions*, *Singularity Greed*, *Blood Reactor*, *Unstable Capacitor*).
-- **In-Arena Tactical Pickups** — Hunt elites and bosses for *Magnet Storm*, *Overdrive Frenzy*, *EMP Nova Core*, and *Hull Repair Crates*.
-- **5 Distinct Multi-Phase Bosses & 8 Enemy Classes** — Face iconic bosses every 3 waves (*Skyraider Carrier*, *Omega Mothership*, *Void Leviathan*, *Aegis Dreadnought*, *Astral Overlord*) with telegraphed laser beams, articulated segments, and minion bays, alongside 8 enemy classes including rail-telegraph Snipers and dashing Lancers.
-- **High-Contrast Collectibles & Calm Space Backdrop** — Deep obsidian-indigo space with dim parallax stars and pre-rendered dark-haloed energy gems, gold coins, repair crates, and radar-pulsing tactical orbs so pickups pop clearly in intense combat.
-- **Mobile 60–120 FPS Engine** — Zero runtime `ctx.shadowBlur`, pre-baked offscreen sprite stamps, spatial hash grid collision queries, transform-based GPU HUD bars, and selectable **Auto / High / Max FPS** graphics modes plus optional **FPS Counter**.
-- **100% Local & Offline-Ready PWA** — Zero external dependencies, built-in throttled Web Audio synthesizer SFX, network-first offline service worker, and backwards-compatible `localStorage` persistence for credits, unlocks, ship paint jobs, stats, and your personal Top 10 leaderboard.
+- **Infinite Open-World Space & Cosmic Sectors** — Arena walls are gone! Fly endlessly in any direction across procedurally hashed sectors (`SEC X,Y`) spanning 5 distinct cosmic biomes (*Obsidian Void*, *Crimson Nebula Drift*, *Emerald Ion Belt*, *Amber Asteroid Field*, *Violet Singularity Rift*) with deep-parallax shaded planets, ringed moons, nebula clouds, destructible asteroids, and **Derelict Supply Vaults** to capture for bonus credits and tactical pickups. Venturing deeper from `(0, 0)` scales up your **Deep-Space Credit Multiplier** (up to `×2.2 ✦`) alongside enemy intensity.
+- **Offline On-the-Spot AI Synthesis (Zero API / 0ms)** — Every level-up draft (and every reroll) procedurally synthesizes a brand-new **✦ AI SYNTH** or high-stakes **✦ AI MUTATION** perk tailored to your build with real stat synergies and combat procs (`onKill`, `onCrit`, `onDash`, `periodic`). Every 2 waves, the AI also analyzes your playstyle and evolves unique **AI-Evolved Enemy Species** with tactical mutations (*Blink*, *Mortar*, *Shielded*, *Split*, *Flank Volley*, *Berserk*).
+- **Enemy Swarm Fusion** — Starting on Wave 2, nearby hostiles tether together and fuse into formidable composite super-ships (*Swarm Chimera*, *Prism Matrix*, *Titan Juggernaut*, *Apex Hybrid*). Break the fusion link early or destroy fused titans for massive XP and credit payouts.
+- **Detailed Shaded Ships & Multi-Stage Realistic Explosions** — Upgraded 2-tone beveled metallic-neon armor shading, engine nozzles, wing gun barrels with muzzle flashes, hull damage scorches/smoke, and layered thermal-flash + fireball + smoke + tumbling metallic debris explosions — all rendered with **zero `ctx.shadowBlur`** for silky-smooth mobile performance.
+- **Uncapped 120+ FPS Native Refresh Rate** — Runs uncapped at native display refresh rates (120Hz/144Hz on modern phones & monitors) with **Auto (Native Hz)**, **High Detail**, and **120 FPS Turbo** graphics modes plus a color-coded live FPS counter.
+- **Auto-Pick Perks Switch** — Toggle **Auto-Pick Perks (No Pause)** in the Pause menu or Guide/Perf tab to automatically draft the highest-synergy perk (prioritizing survival when HP is low) without interrupting 120 FPS flow.
+- **Pause-Menu "Self-Destruct & Bank Credits"** — Need to wrap up a great run? Open Pause and 2-tap **💥 SELF-DESTRUCT & BANK (+XX ✦)** to detonate your ship dramatically and safely save all earned credits, score, milestone unlocks, and Top 10 leaderboard progress.
+- **Interactive Craft Customizer & Offline PWA** — Customize all 6 ships with 6 wing styles and 4-zone neon paint jobs (`neon_vanguard_save_v1` 100% backwards-compatible), backed by throttled Web Audio SFX and a network-first offline service worker (`neon-vanguard-v3`).
 
 ## Controls
 

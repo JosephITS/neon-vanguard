@@ -1,4 +1,4 @@
-// Neon Vanguard v2 — Zero-Dependency Throttled Web Audio Synthesizer
+// Neon Vanguard v3 — Zero-Dependency Throttled Web Audio Synthesizer
 
 const MAX_ACTIVE_VOICES = 20;
 
@@ -6,23 +6,31 @@ let audioCtx = null;
 let masterGain = null;
 let compressor = null;
 let noiseBuffer = null;
+let crackleBuffer = null;
 let muted = false;
 let activeVoices = 0;
 let listenersBound = false;
 
 // Per-channel throttle timestamps (ms)
 const lastPlayed = {
-  shoot: 0,
-  explode: 0,
-  xp: 0,
-  credit: 0,
-  hit: 0,
-  mine: 0,
-  uiClick: 0,
-  blackHole: 0,
-  bossLaser: 0,
-  powerup: 0,
-  heal: 0,
+  shoot: -Infinity,
+  explode: -Infinity,
+  explodeBig: -Infinity,
+  xp: -Infinity,
+  credit: -Infinity,
+  hit: -Infinity,
+  mine: -Infinity,
+  uiClick: -Infinity,
+  blackHole: -Infinity,
+  bossLaser: -Infinity,
+  powerup: -Infinity,
+  heal: -Infinity,
+  fuseStart: -Infinity,
+  fuseComplete: -Infinity,
+  selfDestruct: -Infinity,
+  beaconCapture: -Infinity,
+  orbitalWarning: -Infinity,
+  aiEvolve: -Infinity,
 };
 
 let xpPitchStep = 0;
@@ -36,17 +44,41 @@ function nowMs() {
 
 function throttle(channel, minGapMs) {
   const t = nowMs();
-  if (t - lastPlayed[channel] < minGapMs) return false;
+  const prev = lastPlayed[channel] ?? -Infinity;
+  if (t - prev < minGapMs) return false;
   lastPlayed[channel] = t;
   return true;
 }
 
 function createNoiseBuffer(ctx) {
+  const length = Math.floor(ctx.sampleRate * 1.1);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  // Subtle pink-tilted white noise for richer, less harsh detonation roars
+  let prev = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    prev = prev * 0.28 + white * 0.72;
+    data[i] = Math.max(-1, Math.min(1, prev * 1.25));
+  }
+  return buffer;
+}
+
+function createCrackleBuffer(ctx) {
   const length = Math.floor(ctx.sampleRate * 0.65);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
+  // Sparse sharp metallic shrapnel transients + gritty micro-pops
+  let decay = 0;
   for (let i = 0; i < length; i++) {
-    data[i] = Math.random() * 2 - 1;
+    const r = Math.random();
+    if (r < 0.014) {
+      decay = (Math.random() < 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.35);
+    } else if (r < 0.045) {
+      decay += (Math.random() * 2 - 1) * 0.35;
+    }
+    data[i] = Math.max(-1, Math.min(1, decay + (Math.random() * 2 - 1) * 0.08));
+    decay *= 0.86;
   }
   return buffer;
 }
@@ -61,10 +93,10 @@ function ensureAudio() {
     try {
       audioCtx = new AudioCtor();
       compressor = audioCtx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-16, audioCtx.currentTime);
-      compressor.knee.setValueAtTime(18, audioCtx.currentTime);
-      compressor.ratio.setValueAtTime(6, audioCtx.currentTime);
-      compressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+      compressor.threshold.setValueAtTime(-15, audioCtx.currentTime);
+      compressor.knee.setValueAtTime(16, audioCtx.currentTime);
+      compressor.ratio.setValueAtTime(6.5, audioCtx.currentTime);
+      compressor.attack.setValueAtTime(0.0025, audioCtx.currentTime);
       compressor.release.setValueAtTime(0.14, audioCtx.currentTime);
 
       masterGain = audioCtx.createGain();
@@ -73,6 +105,7 @@ function ensureAudio() {
       compressor.connect(masterGain);
       masterGain.connect(audioCtx.destination);
       noiseBuffer = createNoiseBuffer(audioCtx);
+      crackleBuffer = createCrackleBuffer(audioCtx);
     } catch {
       return null;
     }
@@ -85,7 +118,7 @@ function ensureAudio() {
 }
 
 function acquireVoice(priority = false) {
-  const cap = priority ? MAX_ACTIVE_VOICES + 6 : MAX_ACTIVE_VOICES;
+  const cap = priority ? MAX_ACTIVE_VOICES + 8 : MAX_ACTIVE_VOICES;
   if (activeVoices >= cap) return false;
   activeVoices += 1;
   return true;
@@ -121,7 +154,7 @@ function playTone(
     }
 
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(gainVal, start + Math.min(0.01, duration * 0.25));
+    gain.gain.linearRampToValueAtTime(gainVal, start + Math.min(0.01, duration * 0.22));
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(gain);
@@ -154,18 +187,20 @@ function playNoise(
   q = 1.2,
   gainVal = 0.08,
   delay = 0,
-  priority = false
+  priority = false,
+  useCrackle = false
 ) {
   const ctx = ensureAudio();
-  if (!ctx || !compressor || !noiseBuffer) return;
+  const buf = useCrackle ? crackleBuffer || noiseBuffer : noiseBuffer;
+  if (!ctx || !compressor || !buf) return;
   if (!acquireVoice(priority)) return;
 
   try {
     const start = ctx.currentTime + delay;
     const stop = start + duration + 0.025;
     const src = ctx.createBufferSource();
-    src.buffer = noiseBuffer;
-    src.loop = duration > 0.55;
+    src.buffer = buf;
+    src.loop = duration > (useCrackle ? 0.55 : 0.95);
 
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
@@ -177,7 +212,7 @@ function playNoise(
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(gainVal, start + Math.min(0.012, duration * 0.2));
+    gain.gain.linearRampToValueAtTime(gainVal, start + Math.min(0.01, duration * 0.18));
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     src.connect(filter);
@@ -278,6 +313,10 @@ export const SFX = {
         playTone(720, 340, 0.09, 'triangle', 0.055);
         playTone(1080, 540, 0.075, 'sine', 0.04, 0.01);
         break;
+      case 'missile':
+        playTone(320, 740, 0.1, 'triangle', 0.048);
+        playNoise(0.11, 'bandpass', 1500, 520, 1.3, 0.045);
+        break;
       default:
         playTone(680, 290, 0.065, 'triangle', 0.048);
         break;
@@ -285,15 +324,27 @@ export const SFX = {
   },
 
   explode(big = false) {
-    if (!big && !throttle('explode', 55)) return;
     if (big) {
+      if (!throttle('explodeBig', 45)) return;
       lastPlayed.explode = nowMs();
-      playNoise(0.38, 'lowpass', 950, 90, 0.9, 0.14, 0, true);
-      playTone(145, 34, 0.36, 'sawtooth', 0.11, 0, true);
-      playTone(92, 26, 0.44, 'square', 0.085, 0.025, true);
+      // 1. Deep tactile sub-bass shockwave punch
+      playTone(108, 24, 0.52, 'sine', 0.19, 0, true);
+      // 2. Low-mid metallic hull rupture growl
+      playTone(175, 36, 0.34, 'sawtooth', 0.10, 0.008, true);
+      // 3. Bandpass-filtered detonation noise roar
+      playNoise(0.48, 'bandpass', 1180, 115, 0.85, 0.15, 0, true, false);
+      // 4. Deep shockwave rumble tail
+      playNoise(0.56, 'lowpass', 460, 65, 0.9, 0.11, 0.035, true, false);
+      // 5. Crisp metallic shrapnel crackle burst
+      playNoise(0.34, 'highpass', 3100, 1100, 1.0, 0.095, 0.04, true, true);
     } else {
-      playNoise(0.14, 'bandpass', 720, 160, 1.1, 0.075);
-      playTone(210, 42, 0.14, 'sawtooth', 0.06);
+      if (!throttle('explode', 55)) return;
+      // 1. Punchy sub-bass thump
+      playTone(132, 30, 0.17, 'sine', 0.135);
+      // 2. Bandpass-filtered detonation roar
+      playNoise(0.21, 'bandpass', 960, 170, 1.05, 0.10, 0, false, false);
+      // 3. Crisp metallic shrapnel crackle snap
+      playNoise(0.11, 'highpass', 2800, 1250, 0.9, 0.075, 0.02, false, true);
     }
   },
 
@@ -342,7 +393,7 @@ export const SFX = {
   },
 
   shieldBreak() {
-    playNoise(0.24, 'highpass', 3200, 680, 1.8, 0.11, 0, true);
+    playNoise(0.24, 'highpass', 3200, 680, 1.8, 0.11, 0, true, true);
     playTone(1240, 260, 0.22, 'sawtooth', 0.08, 0, true);
     playTone(880, 180, 0.26, 'triangle', 0.07, 0.04, true);
   },
@@ -391,5 +442,75 @@ export const SFX = {
     if (!throttle('mine', 90)) return;
     playTone(1040, 1320, 0.06, 'square', 0.05);
     playTone(880, 440, 0.09, 'triangle', 0.045, 0.055);
+  },
+
+  // --- v3 New Gameplay SFX ---
+
+  fuseStart() {
+    if (!throttle('fuseStart', 180)) return;
+    // Magnetic energy convergence hum & harmonic charge-up
+    playTone(175, 520, 0.44, 'sawtooth', 0.065, 0, true);
+    playTone(262.5, 780, 0.44, 'sine', 0.07, 0.02, true);
+    playNoise(0.4, 'bandpass', 420, 1950, 2.4, 0.065, 0, true, false);
+  },
+
+  fuseComplete() {
+    if (!throttle('fuseComplete', 180)) return;
+    // Heavy hydraulic hull-lock thud + radiant hyper-fusion power chord
+    playTone(145, 40, 0.18, 'sine', 0.15, 0, true);
+    const chord = [392.0, 587.33, 783.99, 1174.66];
+    chord.forEach((n, i) => {
+      playTone(n, n * 1.02, 0.28, i % 2 === 0 ? 'triangle' : 'sine', 0.072, 0.04 + i * 0.045, true);
+    });
+    playNoise(0.22, 'highpass', 3600, 1500, 1.2, 0.065, 0.04, true, true);
+  },
+
+  selfDestruct() {
+    if (!throttle('selfDestruct', 350)) return;
+    lastPlayed.explode = nowMs();
+    lastPlayed.explodeBig = nowMs();
+
+    // Stage 1: Urgent escalating reactor alarm + overload whine (0.00s - 0.42s)
+    playTone(660, 940, 0.095, 'square', 0.07, 0.0, true);
+    playTone(820, 1180, 0.095, 'square', 0.08, 0.13, true);
+    playTone(1020, 1560, 0.11, 'square', 0.09, 0.26, true);
+    playTone(210, 1120, 0.4, 'sawtooth', 0.065, 0.0, true);
+
+    // Stage 2: Massive multi-stage core detonation boom (0.42s - 1.24s)
+    playTone(115, 22, 0.72, 'sine', 0.22, 0.42, true);
+    playNoise(0.62, 'bandpass', 1400, 95, 0.8, 0.17, 0.42, true, false);
+    playTone(150, 28, 0.56, 'sawtooth', 0.12, 0.54, true);
+    playNoise(0.68, 'lowpass', 520, 60, 1.0, 0.13, 0.56, true, false);
+    playNoise(0.46, 'highpass', 2900, 950, 0.95, 0.11, 0.48, true, true);
+  },
+
+  beaconCapture() {
+    if (!throttle('beaconCapture', 140)) return;
+    // Crisp crystalline tactical beacon lock chime
+    const notes = [440, 554.37, 659.25, 880, 1108.73];
+    notes.forEach((n, i) => {
+      playTone(n, n * 1.01, 0.2, i < 3 ? 'triangle' : 'sine', 0.068, i * 0.045, true);
+    });
+  },
+
+  orbitalWarning() {
+    if (!throttle('orbitalWarning', 280)) return;
+    // Deep ominous twin-pulse orbital strike lock siren + atmospheric beam charge
+    playTone(540, 355, 0.18, 'sawtooth', 0.085, 0.0, true);
+    playTone(270, 178, 0.19, 'square', 0.06, 0.01, true);
+    playTone(540, 355, 0.21, 'sawtooth', 0.095, 0.22, true);
+    playTone(270, 178, 0.22, 'square', 0.065, 0.23, true);
+    playNoise(0.4, 'bandpass', 2400, 880, 2.0, 0.06, 0.04, true, false);
+  },
+
+  aiEvolve() {
+    if (!throttle('aiEvolve', 220)) return;
+    // Cybernetic neural-evolution glitch cascade over dark harmonic sweep
+    playTone(155, 440, 0.28, 'sawtooth', 0.075, 0, true);
+    const seq = [330, 495, 660, 523.25, 880, 1318.5];
+    seq.forEach((n, i) => {
+      playTone(n, n * 1.04, 0.085, i % 2 === 0 ? 'sawtooth' : 'sine', 0.055, 0.02 + i * 0.036, true);
+    });
+    playNoise(0.24, 'bandpass', 2900, 1150, 3.0, 0.055, 0.04, true, false);
   },
 };

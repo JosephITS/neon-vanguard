@@ -1,10 +1,11 @@
-const CACHE_NAME = 'neon-vanguard-v2';
+const CACHE_NAME = 'neon-vanguard-v3';
 const ASSETS = [
   './',
   './index.html',
   './css/styles.css',
   './js/audio.js',
   './js/ships.js',
+  './js/ai-generator.js',
   './js/perks.js',
   './js/sprites.js',
   './js/enemies.js',
@@ -37,7 +38,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first so v2 updates arrive immediately online, with instant cache fallback offline
+  // Network-first so v3 updates arrive immediately online, with instant cache fallback offline
   event.respondWith(
     fetch(req)
       .then((res) => {
