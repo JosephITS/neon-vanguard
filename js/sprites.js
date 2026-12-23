@@ -1,10 +1,10 @@
 /**
- * Neon Vanguard v3 — Offscreen Sprite & Stamp Bank
+ * Neon Vanguard v4 — Offscreen Sprite & Stamp Bank
  * Zero canvas blur filters in runtime render loop: all glows, high-contrast collectibles,
- * bullets, drones, mines, 5 biome nebulae, distant shaded planets & ringed moons,
- * drifting station wrecks, rocky shaded asteroids, and multi-stage explosion stamps
- * (thermal flash, fireball puffs, dark smoke clouds, ember sparks) are pre-baked onto
- * offscreen canvases for 120+ FPS mobile rendering and instant visual readability.
+ * bullets (pulse, flak, rail, autolock missiles, nova plasma, void lances), saw & healer drones,
+ * mines, 5 biome nebulae, distant shaded planets & ringed moons, drifting station wrecks,
+ * rocky shaded asteroids, Nitro fire/solar patches, custom trail sparks, and multi-stage
+ * explosion stamps are pre-baked onto offscreen canvases for 120+ FPS mobile rendering.
  */
 
 const BAKE_SCALE = 2; // HiDPI 2x offscreen baking for crispness on mobile screens
@@ -498,6 +498,58 @@ function bakeDrone() {
   ctx.beginPath();
   ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
   ctx.fill();
+
+  return sp;
+}
+
+/**
+ * Built-In / Medic Pod Healer Drone pre-baked sprite (distinct emerald-white cross core).
+ */
+function bakeHealerDrone() {
+  const sp = makeCanvas(40);
+  const { ctx, half } = sp;
+  const cx = half, cy = half;
+
+  drawRadialAura(ctx, cx, cy, 4, 19, '#34d399', 0.8);
+
+  // Outer stabilizer petals
+  ctx.strokeStyle = '#6ee7b7';
+  ctx.lineWidth = 2.0;
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3 - Math.PI / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13.5, a - 0.38, a + 0.38);
+    ctx.stroke();
+  }
+
+  // Bold dark contrast rim
+  ctx.fillStyle = '#020617';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Emerald-white shaded medical chassis
+  const grad = ctx.createRadialGradient(cx - 3, cy - 3, 1.5, cx, cy, 10);
+  grad.addColorStop(0, '#ecfdf5');
+  grad.addColorStop(0.55, '#34d399');
+  grad.addColorStop(1, '#047857');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 9.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#d1fae5';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Crisp dark-backed white medical cross
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(cx - 5.8, cy - 2.4, 11.6, 4.8);
+  ctx.fillRect(cx - 2.4, cy - 5.8, 4.8, 11.6);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(cx - 4.8, cy - 1.6, 9.6, 3.2);
+  ctx.fillRect(cx - 1.6, cy - 4.8, 3.2, 9.6);
 
   return sp;
 }
@@ -1081,12 +1133,106 @@ function bakeEmberSpark() {
 }
 
 /**
+ * Nitro Flame / Solar Flare sizzling burning patch stamp (drawn beneath ships on boost wake).
+ */
+function bakeFirePatch(isSolar = false) {
+  const sp = makeCanvas(72, 72);
+  const { ctx, half } = sp;
+  const cx = half, cy = half;
+
+  const core = isSolar ? '255, 251, 235' : '254, 240, 138';
+  const mid = isSolar ? '250, 204, 21' : '249, 115, 22';
+  const outer = isSolar ? '234, 88, 12' : '185, 28, 28';
+
+  const lobes = [
+    { ox: 0, oy: 0, r: 32 },
+    { ox: -10, oy: -6, r: 21 },
+    { ox: 11, oy: -5, r: 20 },
+    { ox: -7, oy: 10, r: 19 },
+    { ox: 9, oy: 8, r: 21 }
+  ];
+  for (let i = 0; i < lobes.length; i++) {
+    const l = lobes[i];
+    const g = ctx.createRadialGradient(cx + l.ox, cy + l.oy, 2, cx + l.ox, cy + l.oy, l.r);
+    g.addColorStop(0, `rgba(${core}, ${i === 0 ? 0.85 : 0.55})`);
+    g.addColorStop(0.42, `rgba(${mid}, ${i === 0 ? 0.65 : 0.42})`);
+    g.addColorStop(0.78, `rgba(${outer}, 0.24)`);
+    g.addColorStop(1, `rgba(${outer}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx + l.ox, cy + l.oy, l.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Hot incandescent center ring
+  ctx.strokeStyle = isSolar ? 'rgba(255, 251, 235, 0.7)' : 'rgba(253, 224, 71, 0.58)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+  ctx.stroke();
+
+  return sp;
+}
+
+/**
+ * Cyber Sakura blossom petal stamp for the sakura_cyber thruster trail.
+ */
+function bakeSakuraPetal() {
+  const sp = makeCanvas(20, 20);
+  const { ctx, half } = sp;
+  drawRadialAura(ctx, half, half, 1, 9, '#f472b6', 0.6);
+
+  ctx.fillStyle = '#f472b6';
+  ctx.beginPath();
+  ctx.moveTo(half + 6.5, half);
+  ctx.quadraticCurveTo(half + 1, half - 4.8, half - 5.5, half - 2.2);
+  ctx.quadraticCurveTo(half - 3.2, half, half - 5.5, half + 2.2);
+  ctx.quadraticCurveTo(half + 1, half + 4.8, half + 6.5, half);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#fdf2f8';
+  ctx.beginPath();
+  ctx.ellipse(half + 1.2, half, 2.8, 1.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  return sp;
+}
+
+/**
+ * Four-point golden-white star spark stamp for stardust_galaxy trail & Sovereign Aura.
+ */
+function bakeStarSpark() {
+  const sp = makeCanvas(24, 24);
+  const { ctx, half } = sp;
+  drawRadialAura(ctx, half, half, 1, 11, '#fbbf24', 0.65);
+
+  ctx.fillStyle = '#fef9c3';
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const r = i % 2 === 0 ? 8.2 : 2.2;
+    const rx = half + Math.cos(a) * r;
+    const ry = half + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(rx, ry);
+    else ctx.lineTo(rx, ry);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(half, half, 2.0, 0, Math.PI * 2);
+  ctx.fill();
+  return sp;
+}
+
+/**
  * Bake a player bullet sprite for a given weapon kind and hex color.
  * Oriented pointing along +X (angle = 0) so engine.js simply rotates & draws.
  */
 function bakePlayerBullet(kind, color) {
   const rgb = hexToRgb(color);
-  if (kind === 'rail') {
+  if (kind === 'rail' || kind === 'rail_laser') {
     const sp = makeCanvas(50, 20);
     const { ctx, halfW, halfH } = sp;
 
@@ -1117,41 +1263,109 @@ function bakePlayerBullet(kind, color) {
     return sp;
   }
 
-  if (kind === 'missile') {
-    const sp = makeCanvas(32, 22);
+  if (kind === 'void_lance') {
+    const sp = makeCanvas(44, 24);
     const { ctx, halfW, halfH } = sp;
 
-    drawRadialAura(ctx, halfW - 2, halfH, 2, 12, color, 0.65);
+    drawRadialAura(ctx, halfW, halfH, 3, 18, color, 0.72);
 
     ctx.fillStyle = '#020617';
     ctx.beginPath();
-    ctx.moveTo(halfW + 12, halfH);
-    ctx.lineTo(halfW - 8, halfH - 6.2);
-    ctx.lineTo(halfW - 5, halfH);
-    ctx.lineTo(halfW - 8, halfH + 6.2);
+    ctx.moveTo(halfW + 17, halfH);
+    ctx.lineTo(halfW + 2, halfH - 6.8);
+    ctx.lineTo(halfW - 14, halfH - 4.2);
+    ctx.lineTo(halfW - 9, halfH);
+    ctx.lineTo(halfW - 14, halfH + 4.2);
+    ctx.lineTo(halfW + 2, halfH + 6.8);
     ctx.closePath();
     ctx.fill();
 
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(halfW + 10, halfH);
-    ctx.lineTo(halfW - 6.5, halfH - 4.5);
-    ctx.lineTo(halfW - 3.8, halfH);
-    ctx.lineTo(halfW - 6.5, halfH + 4.5);
+    ctx.moveTo(halfW + 15, halfH);
+    ctx.lineTo(halfW + 1, halfH - 4.8);
+    ctx.lineTo(halfW - 11.5, halfH - 2.8);
+    ctx.lineTo(halfW - 7, halfH);
+    ctx.lineTo(halfW - 11.5, halfH + 2.8);
+    ctx.lineTo(halfW + 1, halfH + 4.8);
     ctx.closePath();
     ctx.fill();
 
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(halfW + 10, halfH);
-    ctx.lineTo(halfW + 2, halfH - 1.8);
-    ctx.lineTo(halfW + 2, halfH + 1.8);
+    ctx.moveTo(halfW + 14.5, halfH);
+    ctx.lineTo(halfW - 6, halfH - 1.5);
+    ctx.lineTo(halfW - 6, halfH + 1.5);
     ctx.closePath();
     ctx.fill();
     return sp;
   }
 
-  if (kind === 'flak') {
+  if (kind === 'missile' || kind === 'autolock') {
+    const sp = makeCanvas(34, 22);
+    const { ctx, halfW, halfH } = sp;
+
+    drawRadialAura(ctx, halfW - 2, halfH, 2, 13, color, 0.68);
+
+    ctx.fillStyle = '#020617';
+    ctx.beginPath();
+    ctx.moveTo(halfW + 13, halfH);
+    ctx.lineTo(halfW - 8.5, halfH - 6.5);
+    ctx.lineTo(halfW - 5, halfH);
+    ctx.lineTo(halfW - 8.5, halfH + 6.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(halfW + 11, halfH);
+    ctx.lineTo(halfW - 6.5, halfH - 4.6);
+    ctx.lineTo(halfW - 3.8, halfH);
+    ctx.lineTo(halfW - 6.5, halfH + 4.6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(halfW + 10.5, halfH);
+    ctx.lineTo(halfW + 1.5, halfH - 1.9);
+    ctx.lineTo(halfW + 1.5, halfH + 1.9);
+    ctx.closePath();
+    ctx.fill();
+    return sp;
+  }
+
+  if (kind === 'nova' || kind === 'nova_wave') {
+    const sp = makeCanvas(34, 34);
+    const { ctx, half } = sp;
+    drawRadialAura(ctx, half, half, 3, 16, color, 0.78);
+
+    ctx.fillStyle = '#020617';
+    ctx.beginPath();
+    ctx.arc(half, half, 9.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const r = i % 2 === 0 ? 8.2 : 4.8;
+      const rx = half + Math.cos(a) * r;
+      const ry = half + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(half, half, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    return sp;
+  }
+
+  if (kind === 'flak' || kind === 'flak_healer') {
     const sp = makeCanvas(30, 30);
     const { ctx, half } = sp;
     drawRadialAura(ctx, half, half, 3, 14, color, 0.72);
@@ -1244,6 +1458,7 @@ export function createSpriteBank() {
   };
 
   const drone = bakeDrone();
+  const healerDrone = bakeHealerDrone();
   const mine = bakeMine();
 
   // 5 Cosmic Sector Biome Nebulae (deep low-contrast palettes)
@@ -1340,12 +1555,16 @@ export function createSpriteBank() {
   // Destructible shaded rocky space asteroids
   const asteroids = [bakeAsteroid(0), bakeAsteroid(1), bakeAsteroid(2), bakeAsteroid(3)];
 
-  // Multi-stage realistic-leaning explosion stamps
+  // Multi-stage realistic-leaning explosion & v4 FX stamps
   const fx = {
     fireballPuffs: [bakeFireballPuff(0), bakeFireballPuff(1), bakeFireballPuff(2)],
     smokePuffs: [bakeSmokePuff(0), bakeSmokePuff(1)],
     thermalFlash: bakeThermalFlash(),
-    emberSpark: bakeEmberSpark()
+    emberSpark: bakeEmberSpark(),
+    firePatch: bakeFirePatch(false),
+    solarPatch: bakeFirePatch(true),
+    sakuraPetal: bakeSakuraPetal(),
+    starSpark: bakeStarSpark()
   };
 
   const bulletCache = new Map();
@@ -1356,7 +1575,7 @@ export function createSpriteBank() {
     const key = `${kind}|${color}`;
     let sp = bulletCache.get(key);
     if (!sp) {
-      if (bulletCache.size >= 80) {
+      if (bulletCache.size >= 100) {
         const firstKey = bulletCache.keys().next().value;
         bulletCache.delete(firstKey);
       }
@@ -1384,7 +1603,7 @@ export function createSpriteBank() {
   function getGlowDot(color = '#38bdf8') {
     let sp = glowCache.get(color);
     if (!sp) {
-      if (glowCache.size >= 40) {
+      if (glowCache.size >= 64) {
         const firstKey = glowCache.keys().next().value;
         glowCache.delete(firstKey);
       }
@@ -1397,6 +1616,7 @@ export function createSpriteBank() {
   return {
     collectibles,
     drone,
+    healerDrone,
     mine,
     nebula,
     biomeNebulas,

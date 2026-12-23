@@ -1,8 +1,26 @@
 /* =========================================================
-   NEON VANGUARD v3 — LOCAL ON-DEVICE AI SYNTHESIS ENGINE
+   NEON VANGUARD v4 — LOCAL ON-DEVICE AI SYNTHESIS ENGINE
    100% offline, zero-latency procedural perk & enemy species
-   synthesis tailored dynamically to the player's live build.
+   synthesis tailored dynamically to the player's live build,
+   with balanced diminishing returns & strict STAT_CAPS.
    ========================================================= */
+
+export const STAT_CAPS = Object.freeze({
+  maxDrones: 8,
+  maxXpMult: 3.2,
+  maxCreditMult: 4.0,
+  maxFireRateMult: 4.2,
+  maxSpeedMult: 1.85,
+  maxCritChance: 0.85,
+  maxArmor: 0.55,
+  maxShield: 280,
+  maxExtraProj: 6,
+  maxAiProcs: 8,
+  maxDamageMult: 12.0,
+  maxCritMult: 4.5,
+  maxRegen: 14,
+  maxMagnet: 360
+});
 
 const seenPerkNames = new Set();
 const seenSpeciesNames = new Set();
@@ -17,6 +35,191 @@ function clamp(v, min, max) {
 
 function round2(v) {
   return Math.round(v * 100) / 100;
+}
+
+function round3(v) {
+  return Math.round(v * 1000) / 1000;
+}
+
+/**
+ * Smooth diminishing returns for multiplicative stats approaching a cap.
+ * Grants full value near `base`, tapering smoothly as `current` nears `cap`.
+ */
+export function applyDiminishingMult(current, boostPct, cap, base = 1) {
+  const cur = typeof current === 'number' && Number.isFinite(current) ? current : base;
+  if (boostPct <= 0) return Math.min(cap, cur * (1 + boostPct));
+  if (cur >= cap) return cap;
+  const span = Math.max(1e-6, cap - base);
+  const headroom = clamp((cap - cur) / span, 0, 1);
+  const effectiveFactor = Math.pow(headroom, 0.75);
+  const delta = cur * boostPct * effectiveFactor;
+  return Math.min(cap, round3(cur + delta));
+}
+
+/**
+ * Smooth diminishing returns for additive stats approaching a cap.
+ * Grants full value up to `softStart`, tapering smoothly toward `cap`.
+ */
+export function applyDiminishingAdd(current, addAmount, cap, softStart = 0) {
+  const cur = typeof current === 'number' && Number.isFinite(current) ? current : 0;
+  if (addAmount <= 0) return Math.min(cap, cur + addAmount);
+  if (cur >= cap) return cap;
+  if (cur <= softStart) return Math.min(cap, round3(cur + addAmount));
+  const span = Math.max(1e-6, cap - softStart);
+  const headroom = clamp((cap - cur) / span, 0, 1);
+  const scale = 0.3 + 0.7 * Math.pow(headroom, 0.7);
+  return Math.min(cap, round3(cur + addAmount * scale));
+}
+
+/**
+ * Apply a drone perk with cap overflow protection:
+ * If `p.droneCount >= STAT_CAPS.maxDrones`, grants +0.32 `droneDmgMult`
+ * instead of spawning a 9th+ drone.
+ */
+export function applyDronePerk(p, addCount = 1, baseDmgBonus = 0.25) {
+  if (!p) return;
+  const curDrones = Math.max(0, Math.floor(p.droneCount || 0));
+  if (curDrones >= STAT_CAPS.maxDrones) {
+    p.droneCount = STAT_CAPS.maxDrones;
+    p.droneDmgMult = round3((p.droneDmgMult || 1) + 0.32);
+    return;
+  }
+  const room = STAT_CAPS.maxDrones - curDrones;
+  const added = Math.min(room, Math.max(0, addCount));
+  const overflow = Math.max(0, addCount - added);
+  p.droneCount = curDrones + added;
+  p.droneDmgMult = round3((p.droneDmgMult || 1) + baseDmgBonus + overflow * 0.32);
+}
+
+/**
+ * Apply an AI procedural proc with cap overflow protection:
+ * If `p.aiProcs.length >= STAT_CAPS.maxAiProcs`, upgrades an existing proc's
+ * `power` (+0.25) and lowers its `cooldown` (*0.92) instead of adding more procs.
+ */
+export function applyAiProc(p, newProc) {
+  if (!p || !newProc) return;
+  if (!Array.isArray(p.aiProcs)) p.aiProcs = [];
+  if (p.aiProcs.length >= STAT_CAPS.maxAiProcs) {
+    const target =
+      p.aiProcs.find((pr) => pr && pr.effect === newProc.effect) ||
+      p.aiProcs.reduce(
+        (best, pr) => (!best || (pr && (pr.power || 1) < (best.power || 1)) ? pr : best),
+        null
+      ) ||
+      p.aiProcs[0];
+    if (target) {
+      target.power = round2(Math.min(4.8, (target.power || 1) + 0.25));
+      target.cooldown = round2(Math.max(0.45, (target.cooldown || 2.0) * 0.92));
+      if (typeof target.chance === 'number' && target.chance < 1) {
+        target.chance = round2(Math.min(0.95, target.chance + 0.04));
+      }
+    }
+    return;
+  }
+  p.aiProcs.push({ ...newProc, timer: 0 });
+}
+
+/**
+ * Enforce all STAT_CAPS cleanly on a player object.
+ */
+export function clampPlayerStats(p) {
+  if (!p || typeof p !== 'object') return p;
+
+  if (typeof p.droneCount === 'number' && Number.isFinite(p.droneCount)) {
+    p.droneCount = Math.max(0, Math.min(STAT_CAPS.maxDrones, Math.floor(p.droneCount)));
+  }
+  if (typeof p.droneDmgMult === 'number' && Number.isFinite(p.droneDmgMult)) {
+    p.droneDmgMult = Math.max(0.5, round3(p.droneDmgMult));
+  }
+  if (typeof p.xpMult === 'number' && Number.isFinite(p.xpMult)) {
+    p.xpMult = clamp(round3(p.xpMult), 0.5, STAT_CAPS.maxXpMult);
+  }
+  if (typeof p.creditMult === 'number' && Number.isFinite(p.creditMult)) {
+    p.creditMult = clamp(round3(p.creditMult), 0.5, STAT_CAPS.maxCreditMult);
+  }
+  if (typeof p.fireRateMult === 'number' && Number.isFinite(p.fireRateMult)) {
+    p.fireRateMult = clamp(round3(p.fireRateMult), 0.4, STAT_CAPS.maxFireRateMult);
+  }
+  if (typeof p.speedMult === 'number' && Number.isFinite(p.speedMult)) {
+    p.speedMult = clamp(round3(p.speedMult), 0.5, STAT_CAPS.maxSpeedMult);
+  }
+  if (typeof p.critChance === 'number' && Number.isFinite(p.critChance)) {
+    p.critChance = clamp(round3(p.critChance), 0, STAT_CAPS.maxCritChance);
+  }
+  if (typeof p.armor === 'number' && Number.isFinite(p.armor)) {
+    p.armor = clamp(round3(p.armor), 0, STAT_CAPS.maxArmor);
+  }
+  if (typeof p.shieldMax === 'number' && Number.isFinite(p.shieldMax)) {
+    p.shieldMax = Math.max(0, Math.min(STAT_CAPS.maxShield, Math.round(p.shieldMax)));
+    if (typeof p.shieldHp === 'number' && Number.isFinite(p.shieldHp)) {
+      p.shieldHp = clamp(p.shieldHp, 0, p.shieldMax);
+    }
+  }
+  if (typeof p.extraProj === 'number' && Number.isFinite(p.extraProj)) {
+    p.extraProj = Math.max(0, Math.min(STAT_CAPS.maxExtraProj, Math.floor(p.extraProj)));
+  }
+  if (Array.isArray(p.aiProcs) && p.aiProcs.length > STAT_CAPS.maxAiProcs) {
+    const overflow = p.aiProcs.splice(STAT_CAPS.maxAiProcs);
+    for (let i = 0; i < overflow.length; i++) {
+      const target = p.aiProcs[i % p.aiProcs.length];
+      if (target) {
+        target.power = round2(Math.min(4.8, (target.power || 1) + 0.25));
+        target.cooldown = round2(Math.max(0.45, (target.cooldown || 2.0) * 0.92));
+      }
+    }
+  }
+  if (typeof p.damageMult === 'number' && Number.isFinite(p.damageMult)) {
+    p.damageMult = clamp(round3(p.damageMult), 0.4, STAT_CAPS.maxDamageMult);
+  }
+  if (typeof p.critMult === 'number' && Number.isFinite(p.critMult)) {
+    p.critMult = clamp(round3(p.critMult), 1.2, STAT_CAPS.maxCritMult);
+  }
+  if (typeof p.regen === 'number' && Number.isFinite(p.regen)) {
+    p.regen = clamp(round3(p.regen), 0, STAT_CAPS.maxRegen);
+  }
+  if (typeof p.magnet === 'number' && Number.isFinite(p.magnet)) {
+    p.magnet = clamp(Math.round(p.magnet), 40, STAT_CAPS.maxMagnet);
+  }
+
+  // Secondary combat safety bounds
+  if (typeof p.maxHp === 'number' && Number.isFinite(p.maxHp)) {
+    p.maxHp = Math.max(35, Math.round(p.maxHp));
+    if (typeof p.hp === 'number' && Number.isFinite(p.hp) && p.hp > p.maxHp) {
+      p.hp = p.maxHp;
+    }
+  }
+  if (typeof p.dashCd === 'number' && Number.isFinite(p.dashCd)) {
+    p.dashCd = clamp(round2(p.dashCd), 0.65, 6.0);
+  }
+  if (typeof p.shieldCd === 'number' && Number.isFinite(p.shieldCd)) {
+    p.shieldCd = clamp(round2(p.shieldCd), 3.5, 12.0);
+  }
+  if (typeof p.projSpeedMult === 'number' && Number.isFinite(p.projSpeedMult)) {
+    p.projSpeedMult = clamp(round3(p.projSpeedMult), 0.6, 2.6);
+  }
+  if (typeof p.bonusPierce === 'number' && Number.isFinite(p.bonusPierce)) {
+    p.bonusPierce = Math.max(0, Math.min(12, Math.floor(p.bonusPierce)));
+  }
+  if (typeof p.bounces === 'number' && Number.isFinite(p.bounces)) {
+    p.bounces = Math.max(0, Math.min(6, Math.floor(p.bounces)));
+  }
+  if (typeof p.bonusSplash === 'number' && Number.isFinite(p.bonusSplash)) {
+    p.bonusSplash = clamp(Math.round(p.bonusSplash), 0, 180);
+  }
+  if (typeof p.vampOnKill === 'number' && Number.isFinite(p.vampOnKill)) {
+    p.vampOnKill = clamp(round2(p.vampOnKill), 0, 14);
+  }
+  if (typeof p.hpDrainPerSec === 'number' && Number.isFinite(p.hpDrainPerSec)) {
+    p.hpDrainPerSec = clamp(round2(p.hpDrainPerSec), 0, 8);
+  }
+  if (typeof p.damageTakenMult === 'number' && Number.isFinite(p.damageTakenMult)) {
+    p.damageTakenMult = clamp(round3(p.damageTakenMult), 0.4, 3.0);
+  }
+  if (typeof p.enemySpeedMult === 'number' && Number.isFinite(p.enemySpeedMult)) {
+    p.enemySpeedMult = clamp(round3(p.enemySpeedMult), 0.7, 2.2);
+  }
+
+  return p;
 }
 
 function randRange(min, max) {
@@ -156,14 +359,24 @@ function composeUniquePerkName(themeKey, secondaryThemeKey, hasDrawback) {
 }
 
 /**
- * Real stat boost builders strictly using the existing 36 player properties.
+ * Real stat boost builders strictly using the existing 36 player properties,
+ * with cap-aware weighting and diminishing returns against STAT_CAPS.
  */
 function buildStatBoostPool(player, scale, wave) {
   const hpRatio = player && player.maxHp > 0 ? player.hp / player.maxHp : 1;
-  const hasDrones = (player?.droneCount || 0) > 0;
-  const hasShield = (player?.shieldMax || 0) > 0;
-  const highCrit = (player?.critChance || 0) >= 0.22;
+  const droneCount = Number(player?.droneCount) || 0;
+  const hasDrones = droneCount > 0;
+  const dronesCapped = droneCount >= STAT_CAPS.maxDrones;
+  const shieldMax = Number(player?.shieldMax) || 0;
+  const hasShield = shieldMax > 0;
+  const shieldCapped = shieldMax >= STAT_CAPS.maxShield;
+  const critChance = Number(player?.critChance) || 0;
+  const critMult = Number(player?.critMult) || 1.9;
+  const highCrit = critChance >= 0.22;
   const lowSpeed = (player?.speedMult || 1) < 1.05;
+  const xpCapped = (player?.xpMult || 1) >= STAT_CAPS.maxXpMult * 0.96;
+  const credCapped = (player?.creditMult || 1) >= STAT_CAPS.maxCreditMult * 0.96;
+  const magCapped = (player?.magnet || 96) >= STAT_CAPS.maxMagnet * 0.96;
 
   const pct = (base) => Math.round(base * scale);
 
@@ -171,39 +384,51 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'damageMult',
       theme: 'ordnance',
-      weight: 1.4,
+      weight: (player?.damageMult || 1) >= STAT_CAPS.maxDamageMult * 0.98 ? 0.08 : 1.4,
       build: () => {
-        const gain = clamp(pct(18), 14, 48);
+        const gain = clamp(pct(16), 12, 36);
         return {
           text: `+${gain}% all weapon & ability damage`,
-          apply: (p) => { p.damageMult = (p.damageMult || 1) * (1 + gain / 100); }
+          apply: (p) => {
+            p.damageMult = applyDiminishingMult(p.damageMult || 1, gain / 100, STAT_CAPS.maxDamageMult, 1);
+          }
         };
       }
     },
     {
       key: 'fireRateMult',
       theme: 'kinetic',
-      weight: 1.35,
+      weight: (player?.fireRateMult || 1) >= STAT_CAPS.maxFireRateMult * 0.98 ? 0.02 : 1.35,
       build: () => {
-        const gain = clamp(pct(16), 12, 42);
+        const gain = clamp(pct(14), 10, 32);
         return {
           text: `+${gain}% weapon fire rate`,
-          apply: (p) => { p.fireRateMult = (p.fireRateMult || 1) * (1 + gain / 100); }
+          apply: (p) => {
+            p.fireRateMult = applyDiminishingMult(p.fireRateMult || 1, gain / 100, STAT_CAPS.maxFireRateMult, 1);
+          }
         };
       }
     },
     {
       key: 'critBundle',
       theme: 'voltaic',
-      weight: highCrit ? 1.85 : 1.15,
+      weight:
+        critChance >= STAT_CAPS.maxCritChance * 0.98 && critMult >= STAT_CAPS.maxCritMult * 0.98
+          ? 0.02
+          : highCrit
+            ? 1.75
+            : 1.15,
       build: () => {
-        const chance = clamp(pct(10), 8, 24);
-        const dmg = clamp(pct(26), 20, 65);
+        const chance = clamp(pct(9), 7, 20);
+        const dmg = clamp(pct(24), 18, 52);
+        const rateMaxed = critChance >= STAT_CAPS.maxCritChance * 0.98;
         return {
-          text: `+${chance}% Crit Chance & +${dmg}% Crit Damage`,
+          text: rateMaxed
+            ? `+${dmg}% Crit Damage (Crit Rate Capped)`
+            : `+${chance}% Crit Chance & +${dmg}% Crit Damage`,
           apply: (p) => {
-            p.critChance = (p.critChance || 0) + chance / 100;
-            p.critMult = (p.critMult || 1.9) + dmg / 100;
+            p.critChance = applyDiminishingAdd(p.critChance || 0, chance / 100, STAT_CAPS.maxCritChance, 0.25);
+            p.critMult = applyDiminishingAdd(p.critMult || 1.9, dmg / 100, STAT_CAPS.maxCritMult, 2.2);
           }
         };
       }
@@ -211,24 +436,36 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'extraProj',
       theme: 'kinetic',
-      weight: (player?.extraProj || 0) < 4 ? 0.72 : 0.2,
+      weight:
+        (player?.extraProj || 0) >= STAT_CAPS.maxExtraProj
+          ? 0
+          : (player?.extraProj || 0) < 3
+            ? 0.72
+            : 0.22,
       build: () => ({
         text: '+1 extra primary projectile per shot',
-        apply: (p) => { p.extraProj = (p.extraProj || 0) + 1; }
+        apply: (p) => {
+          if ((p.extraProj || 0) >= STAT_CAPS.maxExtraProj) {
+            p.extraProj = STAT_CAPS.maxExtraProj;
+            p.damageMult = applyDiminishingMult(p.damageMult || 1, 0.14, STAT_CAPS.maxDamageMult, 1);
+          } else {
+            p.extraProj = (p.extraProj || 0) + 1;
+          }
+        }
       })
     },
     {
       key: 'pierceProj',
       theme: 'kinetic',
-      weight: 1.05,
+      weight: (player?.bonusPierce || 0) >= 10 ? 0.15 : 1.05,
       build: () => {
         const pierce = scale >= 1.35 ? 2 : 1;
-        const speedGain = clamp(pct(18), 14, 38);
+        const speedGain = clamp(pct(16), 12, 34);
         return {
           text: `+${pierce} projectile pierce & +${speedGain}% shot velocity`,
           apply: (p) => {
-            p.bonusPierce = (p.bonusPierce || 0) + pierce;
-            p.projSpeedMult = (p.projSpeedMult || 1) * (1 + speedGain / 100);
+            p.bonusPierce = Math.min(12, (p.bonusPierce || 0) + pierce);
+            p.projSpeedMult = applyDiminishingMult(p.projSpeedMult || 1, speedGain / 100, 2.6, 1);
           }
         };
       }
@@ -236,35 +473,44 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'bounces',
       theme: 'voltaic',
-      weight: (player?.bounces || 0) < 4 ? 0.85 : 0.25,
+      weight: (player?.bounces || 0) >= 6 ? 0 : (player?.bounces || 0) < 4 ? 0.85 : 0.25,
       build: () => ({
         text: '+1 projectile ricochet bounce',
-        apply: (p) => { p.bounces = (p.bounces || 0) + 1; }
+        apply: (p) => {
+          p.bounces = Math.min(6, (p.bounces || 0) + 1);
+        }
       })
     },
     {
       key: 'bonusSplash',
       theme: 'ordnance',
-      weight: 0.95,
+      weight: (player?.bonusSplash || 0) >= 160 ? 0.1 : 0.95,
       build: () => {
-        const splash = clamp(Math.round(28 * scale), 22, 65);
+        const splash = clamp(Math.round(26 * scale), 20, 56);
         return {
           text: `+${splash}px explosive splash radius on primary shots`,
-          apply: (p) => { p.bonusSplash = (p.bonusSplash || 0) + splash; }
+          apply: (p) => {
+            p.bonusSplash = Math.min(180, (p.bonusSplash || 0) + splash);
+          }
         };
       }
     },
     {
       key: 'speedDash',
       theme: 'phase',
-      weight: lowSpeed ? 1.55 : 1.0,
+      weight:
+        (player?.speedMult || 1) >= STAT_CAPS.maxSpeedMult * 0.98 && (player?.dashCd || 2.8) <= 0.85
+          ? 0.05
+          : lowSpeed
+            ? 1.55
+            : 1.0,
       build: () => {
-        const spd = clamp(pct(12), 10, 28);
-        const cdCut = clamp(pct(14), 10, 28);
+        const spd = clamp(pct(11), 8, 22);
+        const cdCut = clamp(pct(14), 10, 25);
         return {
           text: `+${spd}% move speed & -${cdCut}% dash cooldown`,
           apply: (p) => {
-            p.speedMult = (p.speedMult || 1) * (1 + spd / 100);
+            p.speedMult = applyDiminishingMult(p.speedMult || 1, spd / 100, STAT_CAPS.maxSpeedMult, 1);
             p.dashCd = Math.max(0.75, (p.dashCd || 2.8) * (1 - cdCut / 100));
           }
         };
@@ -273,16 +519,21 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'hullRegen',
       theme: 'siphon',
-      weight: hpRatio < 0.6 ? 2.4 : 0.9,
+      weight:
+        hpRatio < 0.6
+          ? 2.4
+          : (player?.regen || 0) >= STAT_CAPS.maxRegen
+            ? 0.45
+            : 0.9,
       build: () => {
-        const hpGain = clamp(Math.round(24 * scale), 18, 60);
-        const regenGain = round2(clamp(1.2 * scale, 0.9, 3.2));
+        const hpGain = clamp(Math.round(24 * scale), 18, 55);
+        const regenGain = round2(clamp(1.2 * scale, 0.9, 2.8));
         return {
           text: `+${hpGain} Max HP (heal ${hpGain}) & +${regenGain} HP/s regen`,
           apply: (p) => {
             p.maxHp = (p.maxHp || 100) + hpGain;
             p.hp = Math.min(p.maxHp, (p.hp || 0) + hpGain);
-            p.regen = (p.regen || 0) + regenGain;
+            p.regen = applyDiminishingAdd(p.regen || 0, regenGain, STAT_CAPS.maxRegen, 3.2);
           }
         };
       }
@@ -290,25 +541,35 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'vampOnKill',
       theme: 'siphon',
-      weight: hpRatio < 0.65 ? 2.1 : 0.95,
+      weight: (player?.vampOnKill || 0) >= 12 ? 0.15 : hpRatio < 0.65 ? 2.1 : 0.95,
       build: () => {
-        const vamp = round2(clamp(1.6 * scale, 1.2, 4.2));
+        const vamp = round2(clamp(1.5 * scale, 1.1, 3.6));
         return {
           text: `Restore +${vamp} HP on every kill`,
-          apply: (p) => { p.vampOnKill = (p.vampOnKill || 0) + vamp; }
+          apply: (p) => {
+            p.vampOnKill = applyDiminishingAdd(p.vampOnKill || 0, vamp, 14, 4);
+          }
         };
       }
     },
     {
       key: 'aegisBoost',
       theme: 'siphon',
-      weight: hasShield || hpRatio < 0.65 ? 1.65 : 0.85,
+      weight: shieldCapped
+        ? hpRatio < 0.65
+          ? 0.35
+          : 0.05
+        : hasShield || hpRatio < 0.65
+          ? 1.65
+          : 0.85,
       build: () => {
-        const shield = clamp(Math.round(28 * scale), 22, 65);
+        const shield = clamp(Math.round(26 * scale), 20, 56);
         return {
-          text: `+${shield} Max Energy Shield & instant shield recharge`,
+          text: shieldCapped
+            ? 'Instant full Aegis Shield recharge & -8% recharge delay'
+            : `+${shield} Max Energy Shield & instant shield recharge`,
           apply: (p) => {
-            p.shieldMax = (p.shieldMax || 0) + shield;
+            p.shieldMax = Math.round(applyDiminishingAdd(p.shieldMax || 0, shield, STAT_CAPS.maxShield, 105));
             p.shieldHp = p.shieldMax;
             p.shieldCd = Math.max(4.0, (p.shieldCd || 8.5) * 0.92);
           }
@@ -318,13 +579,20 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'armorPlating',
       theme: 'siphon',
-      weight: (player?.armor || 0) < 0.45 ? (hpRatio < 0.6 ? 1.5 : 0.75) : 0.1,
+      weight:
+        (player?.armor || 0) >= STAT_CAPS.maxArmor
+          ? 0
+          : (player?.armor || 0) < 0.4
+            ? hpRatio < 0.6
+              ? 1.5
+              : 0.75
+            : 0.2,
       build: () => {
-        const armorPct = clamp(Math.round(7 * scale), 6, 14);
+        const armorPct = clamp(Math.round(6 * scale), 5, 12);
         return {
           text: `+${armorPct}% hull damage mitigation`,
           apply: (p) => {
-            p.armor = Math.min(0.65, (p.armor || 0) + armorPct / 100);
+            p.armor = applyDiminishingAdd(p.armor || 0, armorPct / 100, STAT_CAPS.maxArmor, 0.15);
           }
         };
       }
@@ -332,14 +600,15 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'droneOverclock',
       theme: 'swarm',
-      weight: hasDrones ? 1.9 : 0.7,
+      weight: dronesCapped ? 0.5 : hasDrones ? 1.85 : 0.7,
       build: () => {
-        const dmgPct = clamp(pct(26), 20, 60);
+        const dmgPct = clamp(pct(24), 18, 48);
         return {
-          text: `+1 Orbital Saw Drone & +${dmgPct}% drone damage`,
+          text: dronesCapped
+            ? '+32% Orbital Saw Drone damage & orbit speed (Max 8 Drones Overclock)'
+            : `+1 Orbital Saw Drone & +${dmgPct}% drone damage`,
           apply: (p) => {
-            p.droneCount = (p.droneCount || 0) + 1;
-            p.droneDmgMult = (p.droneDmgMult || 1) + dmgPct / 100;
+            applyDronePerk(p, 1, dmgPct / 100);
           }
         };
       }
@@ -347,17 +616,24 @@ function buildStatBoostPool(player, scale, wave) {
     {
       key: 'magnetXp',
       theme: 'singularity',
-      weight: wave <= 5 ? 1.05 : 0.65,
+      weight:
+        xpCapped && credCapped && magCapped
+          ? 0
+          : xpCapped
+            ? 0.15
+            : wave <= 5
+              ? 1.0
+              : 0.55,
       build: () => {
-        const mag = clamp(pct(35), 25, 70);
-        const xp = clamp(pct(22), 16, 52);
-        const cred = clamp(pct(18), 14, 45);
+        const mag = clamp(pct(32), 24, 60);
+        const xp = clamp(pct(18), 14, 38);
+        const cred = clamp(pct(16), 12, 36);
         return {
           text: `+${mag}% pickup radius, +${xp}% XP & +${cred}% Credits`,
           apply: (p) => {
-            p.magnet = (p.magnet || 96) * (1 + mag / 100);
-            p.xpMult = (p.xpMult || 1) * (1 + xp / 100);
-            p.creditMult = (p.creditMult || 1) * (1 + cred / 100);
+            p.magnet = applyDiminishingMult(p.magnet || 96, mag / 100, STAT_CAPS.maxMagnet, 96);
+            p.xpMult = applyDiminishingMult(p.xpMult || 1, xp / 100, STAT_CAPS.maxXpMult, 1);
+            p.creditMult = applyDiminishingMult(p.creditMult || 1, cred / 100, STAT_CAPS.maxCreditMult, 1);
           }
         };
       }
@@ -381,10 +657,12 @@ function buildStatBoostPool(player, scale, wave) {
 
         const chosen = candidates.length > 0 ? pick(candidates) : null;
         if (!chosen) {
-          const gain = clamp(pct(20), 16, 45);
+          const gain = clamp(pct(18), 14, 38);
           return {
             text: `+${gain}% all weapon & ability damage`,
-            apply: (p) => { p.damageMult = (p.damageMult || 1) * (1 + gain / 100); }
+            apply: (p) => {
+              p.damageMult = applyDiminishingMult(p.damageMult || 1, gain / 100, STAT_CAPS.maxDamageMult, 1);
+            }
           };
         }
         return {
@@ -573,7 +851,10 @@ function synthesizeProc(player, scale, wave, token) {
   };
 
   let procDesc;
-  if (trigChoice.trigger === 'periodic') {
+  const procsCapped = Array.isArray(player?.aiProcs) && player.aiProcs.length >= STAT_CAPS.maxAiProcs;
+  if (procsCapped) {
+    procDesc = `Proc Overclock (${STAT_CAPS.maxAiProcs}/${STAT_CAPS.maxAiProcs} Max): upgrades an active AI Proc (+0.25× power & -8% cooldown)`;
+  } else if (trigChoice.trigger === 'periodic') {
     procDesc = `Every ${rawCd.toFixed(1)}s: ${effChoice.verb} (${power.toFixed(2)}× power)`;
   } else if (rawChance >= 1) {
     procDesc = `${trigChoice.phrase} (${rawCd.toFixed(1)}s CD): ${effChoice.verb} (${power.toFixed(2)}× power)`;
@@ -644,8 +925,9 @@ function pickMutationDrawback(player) {
   return weightedPick(pool.map((d) => ({ item: d, weight: d.weight })));
 }
 
-function classifyBuildSynergy(player, wave, hasDrawback) {
+function classifyBuildSynergy(player, wave, hasDrawback, forceEpic = false) {
   const hpRatio = player && player.maxHp > 0 ? player.hp / player.maxHp : 1;
+  if (forceEpic) return 'Ultra-Tier Apex Synthesis';
   if (hasDrawback) return 'High-Risk AI Overclock Mutation';
   if (hpRatio < 0.55) return 'Low-Hull Survival Synthesis';
   if ((player?.critChance || 0) >= 0.24) return 'Crit-Resonance Synergy';
@@ -657,33 +939,60 @@ function classifyBuildSynergy(player, wave, hasDrawback) {
 
 /**
  * Generates a brand-new, mechanically real, unique AI perk on the spot.
- * Matches the exact PERKS contract plus AI metadata fields.
+ * Matches the exact PERKS contract plus AI metadata fields and enforces STAT_CAPS.
  */
 export function generateAiPerk(player = {}, context = {}) {
   perkSerial += 1;
   const token = uniqueToken('perk', perkSerial);
   const wave = Math.max(1, Number(context?.wave) || Number(player?.wave) || 1);
-  const allowDrawback = context?.allowDrawback !== false;
-  const hasDrawback = allowDrawback && (context?.forceDrawback === true || Math.random() < 0.35);
+  const forceEpic = context?.forceEpic === true;
+  const surgeBonus = context?.surgeBonus === true;
+  const allowDrawback = !forceEpic && context?.allowDrawback !== false;
+  const hasDrawback =
+    !forceEpic && (context?.forceDrawback === true || (allowDrawback && Math.random() < 0.35));
 
-  // Mutations get significantly stronger stats & procs!
-  const powerScale = hasDrawback ? randRange(1.42, 1.68) : randRange(0.95, 1.18);
+  // Mutations & Ultra-Epic rolls get stronger stats & procs (bounded cleanly by diminishing returns & STAT_CAPS)
+  let powerScale = forceEpic
+    ? randRange(1.24, 1.44)
+    : hasDrawback
+      ? randRange(1.38, 1.62)
+      : randRange(0.95, 1.18);
+  if (surgeBonus) powerScale *= 1.1;
 
   const existingProcs = Array.isArray(player?.aiProcs) ? player.aiProcs.length : 0;
-  // ~78% chance to include a procedural combat proc (slightly lower if player already stacked 5+ procs)
-  const includeProc = existingProcs >= 5 ? Math.random() < 0.45 : Math.random() < 0.78;
-  const statCount = includeProc ? (hasDrawback ? 2 : Math.random() < 0.55 ? 2 : 1) : (hasDrawback ? 3 : 2);
+  // ~78% chance to include a procedural combat proc (lower when approaching/at STAT_CAPS.maxAiProcs)
+  const includeProc = forceEpic
+    ? true
+    : existingProcs >= STAT_CAPS.maxAiProcs
+      ? Math.random() < 0.45
+      : existingProcs >= 5
+        ? Math.random() < 0.52
+        : Math.random() < 0.78;
+  const statCount = forceEpic
+    ? 2
+    : includeProc
+      ? hasDrawback
+        ? 2
+        : Math.random() < 0.55
+          ? 2
+          : 1
+      : hasDrawback
+        ? 3
+        : 2;
 
-  // Pick distinct real stat boosts
+  // Pick distinct real stat boosts (skipping weight 0 maxed stats unless pool exhausted)
   const pool = buildStatBoostPool(player, powerScale, wave);
   const chosenStats = [];
   const usedKeys = new Set();
   const themes = [];
 
   for (let i = 0; i < statCount; i++) {
-    const remaining = pool.filter((entry) => !usedKeys.has(entry.key));
+    let remaining = pool.filter((entry) => !usedKeys.has(entry.key) && entry.weight > 0);
+    if (remaining.length === 0) {
+      remaining = pool.filter((entry) => !usedKeys.has(entry.key));
+    }
     if (remaining.length === 0) break;
-    const picked = weightedPick(remaining.map((e) => ({ item: e, weight: e.weight })));
+    const picked = weightedPick(remaining.map((e) => ({ item: e, weight: Math.max(0.01, e.weight) })));
     usedKeys.add(picked.key);
     themes.push(picked.theme);
     chosenStats.push(picked.build());
@@ -701,7 +1010,7 @@ export function generateAiPerk(player = {}, context = {}) {
   const name = composeUniquePerkName(primaryTheme, secondaryTheme, hasDrawback);
   const themeIcons = (PERK_THEMES[primaryTheme] || PERK_THEMES.voltaic).icons;
   const icon = hasDrawback && Math.random() < 0.45 ? pick(PERK_THEMES.mutation.icons) : pick(themeIcons);
-  const aiSynergy = classifyBuildSynergy(player, wave, hasDrawback);
+  const aiSynergy = classifyBuildSynergy(player, wave, hasDrawback, forceEpic);
 
   const upsideParts = chosenStats.map((s) => s.text);
   if (procBundle) upsideParts.push(procBundle.procDesc);
@@ -731,28 +1040,30 @@ export function generateAiPerk(player = {}, context = {}) {
     id: `ai_${token}`,
     name,
     icon,
-    rarity: hasDrawback ? 'cursed' : 'ai',
+    rarity: forceEpic ? 'epic' : hasDrawback ? 'cursed' : 'ai',
     isCursed: hasDrawback,
+    isUltraTier: forceEpic,
     isAiGenerated: true,
-    aiTag: hasDrawback ? '✦ AI MUTATION' : '✦ AI SYNTH',
+    aiTag: forceEpic ? '👑 ULTRA EPIC' : hasDrawback ? '✦ AI MUTATION' : '✦ AI SYNTH',
     aiSynergy,
     aiHints,
     maxLevel: 1,
     upside: () => upsideText,
     drawback: () => drawbackText,
     desc: () => descText,
-    apply(p) {
+    apply(p, _lvl) {
       if (!p) return;
       if (!Array.isArray(p.aiProcs)) p.aiProcs = [];
       for (let i = 0; i < chosenStats.length; i++) {
         chosenStats[i].apply(p);
       }
       if (procBundle) {
-        p.aiProcs.push({ ...procBundle.proc, timer: 0 });
+        applyAiProc(p, procBundle.proc);
       }
       if (drawbackObj) {
         drawbackObj.apply(p);
       }
+      clampPlayerStats(p);
     }
   };
 

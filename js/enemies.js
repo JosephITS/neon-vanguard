@@ -1,7 +1,7 @@
-// Neon Vanguard v3 — Enemies, Swarm Fusion, AI-Evolved Species & Multi-Part Bosses
+// Neon Vanguard v4 — Enemies, Swarm Fusion, AI-Evolved Species & Multi-Part Bosses
 // Zero canvas blur filters: all ships, bosses, fused super-ships, AI species,
-// telegraphs, and beams use crisp 2-tone beveled metallic shading, dark chassis
-// outlines (#020617), and bright inner cores for locked 120 FPS mobile performance.
+// telegraphs, and beams use crisp 2-tone beveled metallic shading, specular rim
+// highlights, dark chassis outlines (#020617), and bright inner cores for locked 120 FPS.
 
 const TWO_PI = Math.PI * 2;
 const DARK_EDGE = '#020617';
@@ -75,35 +75,53 @@ function shadeHex(hex, amount) {
 }
 
 // ============================================================================
-// 0. SUPER-LINEAR DIFFICULTY CURVE (Approachable Wave 1-2, Intense Wave 3+)
+// 0. ADAPTIVE LEVEL + WAVE + TIME DIFFICULTY CURVES (v4 Late-Game Balance)
 // ============================================================================
+
+function computeAdaptivePowerCurve(powerScale = 1) {
+  const p = Number.isFinite(powerScale) ? Math.max(0.75, powerScale) : 1;
+  if (p <= 1) return p;
+  // Smooth super-linear ramp above 1.0 so high-level / shop-upgraded builds face real threats
+  return p + Math.pow(p - 1, 1.38) * 0.42;
+}
 
 function computeDifficultyScale(wave = 1, gameTime = 0, powerScale = 1) {
   const w = Math.max(1, wave);
-  const t = Math.max(0, gameTime);
-  const p = Number.isFinite(powerScale) ? Math.max(0.75, powerScale) : 1;
+  const t = Math.max(0, Number.isFinite(gameTime) ? gameTime : 0);
   const base =
     1 +
-    (w - 1) * 0.32 +
-    Math.pow(Math.max(0, w - 2), 1.55) * 0.22 +
-    t * 0.004;
-  return base * p;
+    (w - 1) * 0.34 +
+    Math.pow(Math.max(0, w - 2), 1.62) * 0.24 +
+    t * 0.0045;
+  return base * computeAdaptivePowerCurve(powerScale);
 }
 
-function computeProjSpeedMult(wave = 1) {
+function computeProjSpeedMult(wave = 1, powerScale = 1) {
   const w = Math.max(1, wave);
-  return clamp(1 + Math.max(0, w - 2) * 0.068, 1, 1.85);
+  const p = Number.isFinite(powerScale) ? Math.max(1, powerScale) : 1;
+  const early = Math.max(0, w - 2) * 0.065;
+  // Meaningful speed ramp past Wave 4 to keep dodging sharp in late-game
+  const lateWaveBoost = w > 4 ? Math.pow(w - 4, 1.18) * 0.075 : 0;
+  const powerBoost = Math.min(0.28, Math.max(0, p - 1.2) * 0.065);
+  return clamp(1 + early + lateWaveBoost + powerBoost, 1, 2.25);
 }
 
-function computeFireRateMult(wave = 1) {
+function computeFireRateMult(wave = 1, powerScale = 1) {
   const w = Math.max(1, wave);
-  return clamp(1 + Math.max(0, w - 2) * 0.078, 1, 2.05);
+  const p = Number.isFinite(powerScale) ? Math.max(1, powerScale) : 1;
+  const early = Math.max(0, w - 2) * 0.075;
+  // Meaningful firing cadence ramp past Wave 4
+  const lateWaveBoost = w > 4 ? Math.pow(w - 4, 1.2) * 0.095 : 0;
+  const powerBoost = Math.min(0.36, Math.max(0, p - 1.2) * 0.085);
+  return clamp(1 + early + lateWaveBoost + powerBoost, 1, 2.65);
 }
 
 function computeDmgScale(wave = 1, powerScale = 1) {
   const w = Math.max(1, wave);
-  const p = Number.isFinite(powerScale) ? clamp(powerScale, 0.85, 1.55) : 1;
-  return (1 + (w - 1) * 0.11 + Math.pow(Math.max(0, w - 3), 1.25) * 0.045) * p;
+  const rawP = Number.isFinite(powerScale) ? Math.max(0.8, powerScale) : 1;
+  // Smooth logarithmic damage pressure for high powerScale (lethal yet fair)
+  const p = rawP <= 1 ? rawP : clamp(1 + Math.log2(rawP) * 0.48, 1, 2.15);
+  return (1 + (w - 1) * 0.115 + Math.pow(Math.max(0, w - 3), 1.28) * 0.05) * p;
 }
 
 // ============================================================================
@@ -360,12 +378,16 @@ export function createEnemy(type, x, y, wave = 1, gameTime = 0, powerScale = 1) 
   const resolvedType = ENEMY_DEFS[type] ? type : 'scout';
   const d = ENEMY_DEFS[resolvedType];
   const w = Math.max(1, wave);
-  const scale = computeDifficultyScale(w, gameTime, powerScale);
-  const dmgScale = computeDmgScale(w, powerScale);
-  const projSpeedMult = computeProjSpeedMult(w);
-  const fireRateMult = computeFireRateMult(w);
+  const p = Number.isFinite(powerScale) ? Math.max(0.75, powerScale) : 1;
+  const scale = computeDifficultyScale(w, gameTime, p);
+  const dmgScale = computeDmgScale(w, p);
+  const projSpeedMult = computeProjSpeedMult(w, p);
+  const fireRateMult = computeFireRateMult(w, p);
   const maxHp = Math.round(d.hp * scale);
-  const speedBonus = Math.min(145, (w - 1) * d.speedPerWave + Math.pow(Math.max(0, w - 2), 1.18) * 4.4);
+  const speedBonus = Math.min(
+    165,
+    (w - 1) * d.speedPerWave + Math.pow(Math.max(0, w - 2), 1.18) * 4.4 + Math.min(34, Math.max(0, p - 1) * 8)
+  );
 
   const en = {
     type: resolvedType,
@@ -376,6 +398,9 @@ export function createEnemy(type, x, y, wave = 1, gameTime = 0, powerScale = 1) 
     isAiEvolved: false,
     canFuse: true,
     wave: w,
+    powerScale: p,
+    timeSlowMult: 1,
+    hasShieldBreaker: resolvedType === 'sniper' || (resolvedType === 'cruiser' && w >= 6),
     projSpeedMult,
     fireRateMult,
     name: d.name,
@@ -403,7 +428,7 @@ export function createEnemy(type, x, y, wave = 1, gameTime = 0, powerScale = 1) 
     shootCd: d.shootCd
       ? (d.shootCd / fireRateMult) * (0.7 + Math.random() * 0.5)
       : resolvedType === 'cruiser' && w >= 4
-      ? 2.2
+      ? (w >= 6 ? 1.85 : 2.2) / Math.sqrt(fireRateMult)
       : 0,
     splits: !!d.splits,
     splitCount: d.splitCount || 0,
@@ -417,7 +442,7 @@ export function createEnemy(type, x, y, wave = 1, gameTime = 0, powerScale = 1) 
     // Sniper fields
     sniperState: 'move',
     aimTimer: 0,
-    aimDuration: clamp(0.85 - Math.max(0, w - 3) * 0.028, 0.62, 0.85),
+    aimDuration: clamp(0.85 - Math.max(0, w - 3) * 0.032 - Math.min(0.1, Math.max(0, p - 1) * 0.025), 0.54, 0.85),
     aimAngle: 0,
     // Lancer fields
     lancerState: 'stalk',
@@ -520,6 +545,8 @@ export function createFusedEnemy(sourceEnemies, wave = 1, gameTime = 0, powerSca
       : [createEnemy('scout', 0, 0, wave, gameTime, powerScale), createEnemy('viper', 0, 0, wave, gameTime, powerScale)];
 
   const w = Math.max(1, wave);
+  const t = Math.max(0, Number.isFinite(gameTime) ? gameTime : 0);
+  const pScale = Number.isFinite(powerScale) ? Math.max(0.85, powerScale) : 1;
   const count = sources.length;
   const fusedType = classifyFusionType(sources);
   const spec = FUSED_SPECS[fusedType];
@@ -530,6 +557,7 @@ export function createFusedEnemy(sourceEnemies, wave = 1, gameTime = 0, powerSca
   let sumXp = 0;
   let sumScore = 0;
   let sumSpeed = 0;
+  let sumSourcePower = 0;
   let maxDmg = 14;
   const sourceColors = [];
 
@@ -541,20 +569,27 @@ export function createFusedEnemy(sourceEnemies, wave = 1, gameTime = 0, powerSca
     sumXp += s.xp || 16;
     sumScore += s.score || 60;
     sumSpeed += s.speed || 120;
+    sumSourcePower += Number.isFinite(s.powerScale) ? Math.max(0.75, s.powerScale) : 1;
     if ((s.dmg || 0) > maxDmg) maxDmg = s.dmg;
     if (s.color && sourceColors.length < 3) sourceColors.push(s.color);
   }
 
   const cx = sumX / count;
   const cy = sumY / count;
-  const waveScale = 1 + (w - 1) * 0.09 + Math.pow(Math.max(0, w - 2), 1.35) * 0.05 + Math.max(0, gameTime) * 0.0005;
-  const pScale = Number.isFinite(powerScale) ? Math.max(0.85, powerScale) : 1;
-  const maxHp = Math.round(sumRemHp * 1.45 * waveScale * pScale);
+  const avgSourcePower = sumSourcePower / count;
+  const relativePower = pScale / avgSourcePower;
+  const waveScale = 1 + (w - 1) * 0.08 + Math.pow(Math.max(0, w - 2), 1.25) * 0.035 + t * 0.0008;
+  // Converges smoothly whether sources were pre-scaled by powerScale or unscaled
+  const adaptivePowerBoost =
+    computeAdaptivePowerCurve(Math.max(0.85, relativePower)) * (1 + Math.max(0, pScale - 1) * 0.16);
+  const maxHp = Math.round(sumRemHp * 1.48 * waveScale * adaptivePowerBoost);
   const shieldMax = spec.shieldFrac > 0 ? Math.round(maxHp * spec.shieldFrac) : 0;
   const radius = clamp(Math.round(spec.baseRadius + Math.min(4, (count - 1) * 1.6)), 24, 34);
-  const projSpeedMult = computeProjSpeedMult(w);
-  const fireRateMult = computeFireRateMult(w);
+  const projSpeedMult = computeProjSpeedMult(w, pScale);
+  const fireRateMult = computeFireRateMult(w, pScale);
   const avgSpeed = sumSpeed / count;
+  const dmgPowerBoost =
+    (relativePower > 1 ? computeDmgScale(1, relativePower) : 1) * (1 + Math.min(0.25, Math.max(0, pScale - 1) * 0.05));
 
   return {
     type: fusedType,
@@ -566,6 +601,10 @@ export function createFusedEnemy(sourceEnemies, wave = 1, gameTime = 0, powerSca
     isAiEvolved: false,
     canFuse: false,
     wave: w,
+    powerScale: pScale,
+    timeSlowMult: 1,
+    maxHitFraction: 0.28,
+    hasShieldBreaker: fusedType === 'prism_matrix' || w >= 6,
     projSpeedMult,
     fireRateMult,
     name: spec.name,
@@ -581,8 +620,10 @@ export function createFusedEnemy(sourceEnemies, wave = 1, gameTime = 0, powerSca
     shieldHp: shieldMax,
     shieldMax,
     shieldFlash: 0,
-    speed: Math.max(spec.speedFloor, Math.round(avgSpeed * spec.speedMult)) + Math.min(55, (w - 1) * 3.2),
-    dmg: Math.round(maxDmg * spec.dmgMult),
+    speed:
+      Math.max(spec.speedFloor, Math.round(avgSpeed * spec.speedMult)) +
+      Math.min(62, (w - 1) * 3.2 + Math.min(20, Math.max(0, pScale - 1) * 5)),
+    dmg: Math.round(maxDmg * spec.dmgMult * dmgPowerBoost),
     xp: Math.round(sumXp * 2.6),
     score: Math.round(sumScore * 2.5),
     creditChance: 0.95,
@@ -609,7 +650,7 @@ export function createFusedEnemy(sourceEnemies, wave = 1, gameTime = 0, powerSca
     burstPhase: 0,
     sniperState: 'move',
     aimTimer: 0,
-    aimDuration: clamp(0.8 - Math.max(0, w - 3) * 0.025, 0.58, 0.8),
+    aimDuration: clamp(0.8 - Math.max(0, w - 3) * 0.028 - Math.min(0.08, Math.max(0, pScale - 1) * 0.02), 0.54, 0.8),
     aimAngle: 0,
     sniperCd: 2.8 / fireRateMult,
     lancerState: 'stalk',
@@ -630,10 +671,11 @@ const VALID_AI_ARCHETYPES = new Set(['trident', 'mantis', 'monolith', 'orbiter',
 export function createAiEvolvedEnemy(blueprint, x, y, wave = 1, gameTime = 0, powerScale = 1) {
   const bp = blueprint && typeof blueprint === 'object' ? blueprint : {};
   const w = Math.max(1, wave);
-  const diffScale = computeDifficultyScale(w, gameTime, powerScale);
-  const dmgScale = computeDmgScale(w, powerScale);
-  const projSpeedMult = computeProjSpeedMult(w);
-  const fireRateMult = computeFireRateMult(w);
+  const p = Number.isFinite(powerScale) ? Math.max(0.75, powerScale) : 1;
+  const diffScale = computeDifficultyScale(w, gameTime, p);
+  const dmgScale = computeDmgScale(w, p);
+  const projSpeedMult = computeProjSpeedMult(w, p);
+  const fireRateMult = computeFireRateMult(w, p);
 
   const hullArchetype = VALID_AI_ARCHETYPES.has(bp.hullArchetype) ? bp.hullArchetype : 'trident';
   const mutations = Array.isArray(bp.mutations) ? [...bp.mutations] : [];
@@ -649,7 +691,8 @@ export function createAiEvolvedEnemy(blueprint, x, y, wave = 1, gameTime = 0, po
 
   const maxHp = Math.round(74 * diffScale * hpMult);
   const shieldMax = hasShield ? Math.round(maxHp * 0.42) : 0;
-  const baseSpeed = 124 + Math.min(130, (w - 1) * 3.4 + Math.pow(Math.max(0, w - 2), 1.15) * 4.0);
+  const baseSpeed =
+    124 + Math.min(148, (w - 1) * 3.4 + Math.pow(Math.max(0, w - 2), 1.15) * 4.0 + Math.min(30, Math.max(0, p - 1) * 7));
   const radius = clamp(Math.round(bp.radius || 17), 13, 28);
 
   return {
@@ -664,6 +707,8 @@ export function createAiEvolvedEnemy(blueprint, x, y, wave = 1, gameTime = 0, po
     mutations,
     canFuse: true,
     wave: w,
+    powerScale: p,
+    timeSlowMult: 1,
     projSpeedMult,
     fireRateMult,
     name: bp.name || 'Evolved Vanguard',
@@ -712,10 +757,10 @@ export function createAiEvolvedEnemy(blueprint, x, y, wave = 1, gameTime = 0, po
 }
 
 // ============================================================================
-// 3. BOSS FACTORY (Super-Linear Tier Scaling)
+// 3. BOSS FACTORY (Adaptive Level + Wave + Time Scaling & Per-Hit Damage Cap)
 // ============================================================================
 
-export function createBoss(wave, x, y, powerScale = 1) {
+export function createBoss(wave, x, y, powerScale = 1, gameTime = 0) {
   const w = Math.max(3, wave || 3);
   const tier = Math.max(1, Math.floor(w / 3));
   const idx = (tier - 1) % BOSS_ARCHETYPES.length;
@@ -723,14 +768,21 @@ export function createBoss(wave, x, y, powerScale = 1) {
   const arch = BOSS_ARCHETYPES[idx];
 
   const pScale = Number.isFinite(powerScale) ? Math.max(0.85, powerScale) : 1;
+  const t = Math.max(0, Number.isFinite(gameTime) ? gameTime : 0);
+  const powerHpMult = computeAdaptivePowerCurve(pScale);
+  const timeMult = 1 + t * 0.0025;
   const hpScale =
-    Math.pow(1.62, tier - 1) *
-    (1 + Math.max(0, w - 3) * 0.085 + Math.pow(Math.max(0, w - 5), 1.35) * 0.03) *
-    pScale;
+    Math.pow(1.75, tier - 1) *
+    (1 + Math.max(0, w - 3) * 0.12 + Math.pow(Math.max(0, w - 5), 1.35) * 0.045) *
+    timeMult *
+    powerHpMult;
   const maxHp = Math.round(arch.baseHp * hpScale);
   const displayName = cycle > 0 ? `${arch.name} MK-${toRoman(cycle + 1)}` : arch.name;
-  const projSpeedMult = computeProjSpeedMult(w);
-  const fireRateMult = computeFireRateMult(w);
+  const projSpeedMult = computeProjSpeedMult(w, pScale);
+  const fireRateMult = computeFireRateMult(w, pScale);
+  const bossRate = Math.pow(fireRateMult, 0.72);
+  const dmgPowerMult = pScale <= 1 ? pScale : clamp(1 + Math.log2(pScale) * 0.45, 1, 2.0);
+  const bossDmg = Math.round((arch.dmg + (tier - 1) * 5.0) * dmgPowerMult * (1 + Math.min(0.45, t * 0.0005)));
 
   const boss = {
     type: 'boss',
@@ -741,6 +793,10 @@ export function createBoss(wave, x, y, powerScale = 1) {
     canFuse: false,
     wave: w,
     tier,
+    powerScale: pScale,
+    timeSlowMult: 1,
+    maxHitFraction: 0.08,
+    hasShieldBreaker: true,
     projSpeedMult,
     fireRateMult,
     phase: 1,
@@ -759,8 +815,8 @@ export function createBoss(wave, x, y, powerScale = 1) {
     shieldHp: 0,
     shieldMax: 0,
     shieldFlash: 0,
-    speed: arch.speed + (tier - 1) * 9,
-    dmg: Math.round((arch.dmg + (tier - 1) * 4.5) * Math.min(1.45, pScale)),
+    speed: arch.speed + (tier - 1) * 9 + Math.min(28, Math.max(0, pScale - 1) * 6),
+    dmg: bossDmg,
     xp: Math.round(arch.xp * (1 + (tier - 1) * 0.3)),
     score: Math.round(arch.score * (1 + (tier - 1) * 0.5)),
     creditDrops: 8 + tier * 3,
@@ -772,9 +828,9 @@ export function createBoss(wave, x, y, powerScale = 1) {
     hullDark: arch.hullDark,
     shape: arch.id,
     shoots: true,
-    shootCd: 1.15 / Math.sqrt(fireRateMult),
-    attackCd: 2.0 / Math.sqrt(fireRateMult),
-    specialCd: 3.1 / Math.sqrt(fireRateMult),
+    shootCd: 1.15 / bossRate,
+    attackCd: 2.0 / bossRate,
+    specialCd: 3.1 / bossRate,
     burstPhase: 0,
     attackCycle: 0,
     hitFlash: 0,
@@ -786,15 +842,15 @@ export function createBoss(wave, x, y, powerScale = 1) {
     turretAngle: 0,
     chargeTimer: 0,
     bayGlow: 0,
-    minionCd: 3.5,
+    minionCd: 3.5 / Math.sqrt(bossRate),
     beamHitCd: 0,
     bladeExpand: 0,
     // Leviathan lunge & 7 trailing segments (8 total segments with head)
     lungeState: 'slither',
     lungeTimer: 0,
-    lungeCd: 2.6,
+    lungeCd: 2.6 / Math.sqrt(bossRate),
     lungeAngle: 0,
-    flankCd: 1.4,
+    flankCd: 1.4 / bossRate,
     flankToggle: 0,
     segments: [],
     // Active / telegraphed beams for Mothership, Battleship, Overlord
@@ -871,7 +927,7 @@ function checkBeamHitPlayer(laser, player, beamDmg, en, helpers) {
   }
 }
 
-function updateBossLasers(en, dt, slowMult, player, helpers) {
+function updateBossLasers(en, dt, slowMult, timeSlowMult, player, helpers) {
   if (!en.lasers || en.lasers.length === 0) return;
   if (en.beamHitCd > 0) en.beamHitCd -= dt;
 
@@ -886,15 +942,16 @@ function updateBossLasers(en, dt, slowMult, player, helpers) {
     l.ox = en.x + lx * cosA - ly * sinA;
     l.oy = en.y + lx * sinA + ly * cosA;
 
-    l.timer -= dt * (l.state === 'telegraph' ? 1 : slowMult);
+    const stepRate = l.state === 'telegraph' ? timeSlowMult : slowMult;
+    l.timer -= dt * stepRate;
 
     if (l.state === 'telegraph') {
       if (l.trackPlayer && l.timer > l.duration * 0.55) {
         const target = helpers?.tauntTarget || player;
         const aim = Math.atan2(target.y - l.oy, target.x - l.ox);
-        l.angle = turnToward(l.angle, aim + (l.angleOffset || 0), 1.45 * dt);
+        l.angle = turnToward(l.angle, aim + (l.angleOffset || 0), 1.45 * dt * stepRate);
       } else if (l.telegraphAngVel) {
-        l.angle += l.telegraphAngVel * dt;
+        l.angle += l.telegraphAngVel * dt * stepRate;
       }
 
       if (l.timer <= 0) {
@@ -921,11 +978,11 @@ function updateBossLasers(en, dt, slowMult, player, helpers) {
 function updateCarrierBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, halfWorld, helpers) {
   const isP2 = en.phase >= 2;
   const pSpd = en.projSpeedMult || 1;
-  const fRate = Math.sqrt(en.fireRateMult || 1);
+  const fRate = Math.pow(en.fireRateMult || 1, 0.68);
   const desiredAngle = Math.atan2(dy, dx);
   en.angle = turnToward(en.angle, desiredAngle, (isP2 ? 1.85 : 1.4) * dt * slowMult);
   en.turretAngle = desiredAngle;
-  en.wobble += dt * 1.8;
+  en.wobble += dt * 1.8 * slowMult;
 
   const dirX = dx / dist;
   const dirY = dy / dist;
@@ -947,7 +1004,7 @@ function updateCarrierBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, ha
   en.x = clampWorld(en.x + en.vx * dt, halfWorld, en.radius);
   en.y = clampWorld(en.y + en.vy * dt, halfWorld, en.radius);
 
-  // Twin Deck Turrets
+  // Twin Deck Turrets (Shield-Breaker energy bolts)
   en.shootCd -= dt * slowMult;
   if (en.shootCd <= 0) {
     const cosA = Math.cos(en.angle);
@@ -956,7 +1013,7 @@ function updateCarrierBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, ha
       { lx: 10, ly: -34 },
       { lx: 10, ly: 34 }
     ];
-    const bulletSpeed = (isP2 ? 285 : 248) * pSpd;
+    const bulletSpeed = (isP2 ? 295 : 256) * pSpd;
 
     if (!isP2) {
       for (const off of turretOffsets) {
@@ -970,14 +1027,16 @@ function updateCarrierBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, ha
             y: ty,
             vx: Math.cos(a) * bulletSpeed,
             vy: Math.sin(a) * bulletSpeed,
-            radius: 6,
-            dmg: Math.round(en.dmg * 0.6),
+            radius: 6.2,
+            dmg: Math.round(en.dmg * 0.62),
             color: '#fb7185',
-            life: 3.4
+            life: 3.4,
+            shieldBreaker: true,
+            shieldDmgMult: 1.45
           });
         }
       }
-      en.shootCd = 1.55 / fRate;
+      en.shootCd = 1.5 / fRate;
     } else {
       en.burstPhase = (en.burstPhase + 1) % 2;
       const count = en.burstPhase === 0 ? 5 : 4;
@@ -993,14 +1052,16 @@ function updateCarrierBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, ha
             y: ty,
             vx: Math.cos(a) * bulletSpeed,
             vy: Math.sin(a) * bulletSpeed,
-            radius: 6.5,
-            dmg: Math.round(en.dmg * 0.65),
+            radius: 6.6,
+            dmg: Math.round(en.dmg * 0.66),
             color: k % 2 === 0 ? '#fb923c' : '#f43f5e',
-            life: 3.5
+            life: 3.5,
+            shieldBreaker: true,
+            shieldDmgMult: 1.45
           });
         }
       }
-      en.shootCd = 1.38 / fRate;
+      en.shootCd = 1.32 / fRate;
     }
   }
 
@@ -1024,21 +1085,21 @@ function updateCarrierBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, ha
       const my = clampWorld(en.y + bay.lx * sinA + bay.ly * cosA, halfWorld, 30);
       helpers?.spawnMinion?.(bay.kind, mx, my);
     }
-    en.minionCd = (isP2 ? 4.2 : 5.3) / Math.sqrt(fRate);
+    en.minionCd = (isP2 ? 4.0 : 5.1) / Math.sqrt(fRate);
   } else {
-    en.bayGlow = Math.max(0, en.bayGlow - dt * 2.2);
+    en.bayGlow = Math.max(0, en.bayGlow - dt * 2.2 * slowMult);
   }
 }
 
 function updateMothershipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, halfWorld, helpers) {
   const isP2 = en.phase >= 2;
   const pSpd = en.projSpeedMult || 1;
-  const fRate = Math.sqrt(en.fireRateMult || 1);
+  const fRate = Math.pow(en.fireRateMult || 1, 0.68);
   const laserActive = en.lasers.length > 0;
 
   en.orbitAngle += dt * (isP2 ? 2.6 : 1.65) * slowMult;
   en.angle += dt * (isP2 ? 1.2 : 0.8) * slowMult;
-  en.wobble += dt * 1.4;
+  en.wobble += dt * 1.4 * slowMult;
 
   const dirX = dx / dist;
   const dirY = dy / dist;
@@ -1061,26 +1122,29 @@ function updateMothershipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy,
   en.x = clampWorld(en.x + en.vx * dt, halfWorld, en.radius);
   en.y = clampWorld(en.y + en.vy * dt, halfWorld, en.radius);
 
-  // Spiral Bullet Curtains
+  // Spiral Bullet Curtains (Alternating Shield-Breaker arms)
   en.shootCd -= dt * slowMult;
   if (en.shootCd <= 0) {
     const arms = isP2 ? 8 : 6;
     const baseA = en.orbitAngle * 1.3;
-    const bSpd = (isP2 ? 245 : 215) * pSpd;
+    const bSpd = (isP2 ? 255 : 222) * pSpd;
     for (let k = 0; k < arms; k++) {
       const a = baseA + (k * TWO_PI) / arms;
+      const isBreaker = k % 2 === 0;
       helpers?.spawnEnemyBullet?.({
         x: en.x + Math.cos(a) * (en.radius * 0.85),
         y: en.y + Math.sin(a) * (en.radius * 0.85),
         vx: Math.cos(a) * bSpd,
         vy: Math.sin(a) * bSpd,
-        radius: 5.5,
-        dmg: Math.round(en.dmg * 0.56),
-        color: k % 2 === 0 ? '#c084fc' : '#38bdf8',
-        life: 3.6
+        radius: isBreaker ? 6.2 : 5.5,
+        dmg: Math.round(en.dmg * 0.58),
+        color: isBreaker ? '#f43f5e' : '#38bdf8',
+        life: 3.6,
+        shieldBreaker: isBreaker,
+        shieldDmgMult: isBreaker ? 1.45 : 1
       });
     }
-    en.shootCd = (laserActive ? (isP2 ? 1.1 : 1.48) : (isP2 ? 0.78 : 1.0)) / fRate;
+    en.shootCd = (laserActive ? (isP2 ? 1.05 : 1.42) : (isP2 ? 0.74 : 0.96)) / fRate;
   }
 
   // Telegraphed Rotating Hyper-Laser Beam
@@ -1109,17 +1173,19 @@ function updateMothershipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy,
         telegraphAngVel: spinVel * 0.08,
         color: '#e879f9',
         coreColor: '#ffffff',
+        shieldBreaker: true,
+        shieldDmgMult: 1.45,
         _firedSfx: false
       });
     }
-    en.specialCd = (isP2 ? 4.2 : 5.1) / Math.sqrt(fRate);
+    en.specialCd = (isP2 ? 4.0 : 4.9) / Math.sqrt(fRate);
   }
 }
 
 function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, dx, dy, halfWorld, helpers) {
   const isP2 = en.phase >= 2;
   const pSpd = en.projSpeedMult || 1;
-  const fRate = Math.sqrt(en.fireRateMult || 1);
+  const fRate = Math.pow(en.fireRateMult || 1, 0.68);
   en.wobble += dt * (isP2 ? 5.4 : 4.0) * slowMult;
 
   if (en.lungeState === 'slither') {
@@ -1138,14 +1204,14 @@ function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, 
   } else if (en.lungeState === 'telegraph') {
     const targetAim = Math.atan2(dy, dx);
     if (en.lungeTimer > 0.26) {
-      en.lungeAngle = turnToward(en.lungeAngle, targetAim, 3.0 * dt);
+      en.lungeAngle = turnToward(en.lungeAngle, targetAim, 3.0 * dt * slowMult);
     }
-    en.angle = turnToward(en.angle, en.lungeAngle, 8 * dt);
+    en.angle = turnToward(en.angle, en.lungeAngle, 8 * dt * slowMult);
     const coilSpd = en.speed * 0.18 * slowMult;
     en.vx = -Math.cos(en.angle) * coilSpd;
     en.vy = -Math.sin(en.angle) * coilSpd;
 
-    en.lungeTimer -= dt;
+    en.lungeTimer -= dt * slowMult;
     if (en.lungeTimer <= 0) {
       en.lungeState = 'dashing';
       en.lungeTimer = isP2 ? 0.94 : 0.84;
@@ -1157,7 +1223,7 @@ function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, 
     en.vx = Math.cos(en.lungeAngle) * dashSpd;
     en.vy = Math.sin(en.lungeAngle) * dashSpd;
 
-    en.lungeTimer -= dt;
+    en.lungeTimer -= dt * slowMult;
     const nextX = en.x + en.vx * dt;
     const nextY = en.y + en.vy * dt;
     const hitEdge =
@@ -1165,7 +1231,7 @@ function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, 
       (Math.abs(nextX) >= halfWorld - en.radius - 4 || Math.abs(nextY) >= halfWorld - en.radius - 4);
     if (en.lungeTimer <= 0 || hitEdge) {
       en.lungeState = 'slither';
-      en.lungeCd = (isP2 ? 2.2 : 3.0) / Math.sqrt(fRate);
+      en.lungeCd = (isP2 ? 2.1 : 2.85) / Math.sqrt(fRate);
     }
   }
 
@@ -1207,7 +1273,7 @@ function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, 
     }
   }
 
-  // Body Segment Flank Orbs
+  // Body Segment Flank Orbs (Crimson flank bolts are Shield-Breakers)
   en.flankCd -= dt * slowMult;
   if (en.flankCd <= 0 && en.lungeState !== 'telegraph') {
     en.flankToggle = (en.flankToggle + 1) % 2;
@@ -1218,7 +1284,7 @@ function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, 
       : en.flankToggle === 0
       ? [1, 4]
       : [2, 5];
-    const orbSpd = (isP2 ? 245 : 210) * pSpd;
+    const orbSpd = (isP2 ? 255 : 218) * pSpd;
 
     for (const idx of indices) {
       const seg = en.segments[idx];
@@ -1226,32 +1292,35 @@ function updateLeviathanBoss(en, dt, slowMult, speedMult, player, target, dist, 
       seg.fireFlash = 0.4;
       for (const side of [-1, 1]) {
         const a = seg.angle + side * (Math.PI * 0.5);
+        const isBreaker = side < 0 || isP2;
         helpers?.spawnEnemyBullet?.({
           x: seg.x + Math.cos(a) * (seg.radius * 0.8),
           y: seg.y + Math.sin(a) * (seg.radius * 0.8),
           vx: Math.cos(a) * orbSpd,
           vy: Math.sin(a) * orbSpd,
-          radius: 5.5,
-          dmg: Math.round(en.dmg * 0.55),
-          color: side > 0 ? '#34d399' : '#fb7185',
-          life: 3.1
+          radius: isBreaker ? 6 : 5.5,
+          dmg: Math.round(en.dmg * 0.56),
+          color: side > 0 ? '#34d399' : '#f43f5e',
+          life: 3.1,
+          shieldBreaker: isBreaker,
+          shieldDmgMult: isBreaker ? 1.45 : 1
         });
       }
     }
-    en.flankCd = (en.lungeState === 'dashing' ? 0.38 : isP2 ? 1.08 : 1.45) / fRate;
+    en.flankCd = (en.lungeState === 'dashing' ? 0.36 : isP2 ? 1.02 : 1.38) / fRate;
   }
 }
 
 function updateBattleshipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, halfWorld, helpers) {
   const isP2 = en.phase >= 2;
   const pSpd = en.projSpeedMult || 1;
-  const fRate = Math.sqrt(en.fireRateMult || 1);
+  const fRate = Math.pow(en.fireRateMult || 1, 0.68);
   const firingLasers = en.lasers.length > 0;
 
   const desiredAngle = Math.atan2(dy, dx);
   const turnRate = firingLasers ? 0.36 : isP2 ? 1.65 : 1.3;
   en.angle = turnToward(en.angle, desiredAngle, turnRate * dt * slowMult);
-  en.wobble += dt * 1.3;
+  en.wobble += dt * 1.3 * slowMult;
 
   const dirX = dx / dist;
   const dirY = dy / dist;
@@ -1273,12 +1342,12 @@ function updateBattleshipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy,
   en.x = clampWorld(en.x + en.vx * dt, halfWorld, en.radius);
   en.y = clampWorld(en.y + en.vy * dt, halfWorld, en.radius);
 
-  // Spread Torpedoes
+  // Heavy Shield-Breaker Spread Torpedoes
   en.shootCd -= dt * slowMult;
   if (en.shootCd <= 0) {
     const count = isP2 ? 7 : 5;
     const spread = isP2 ? 0.17 : 0.19;
-    const bSpd = (isP2 ? 275 : 242) * pSpd;
+    const bSpd = (isP2 ? 286 : 250) * pSpd;
     const baseA = Math.atan2(dy, dx);
     for (let k = 0; k < count; k++) {
       const a = baseA + (k - (count - 1) / 2) * spread;
@@ -1288,12 +1357,14 @@ function updateBattleshipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy,
         vx: Math.cos(a) * bSpd,
         vy: Math.sin(a) * bSpd,
         radius: 7.5,
-        dmg: Math.round(en.dmg * 0.62),
+        dmg: Math.round(en.dmg * 0.64),
         color: '#f59e0b',
-        life: 3.6
+        life: 3.6,
+        shieldBreaker: true,
+        shieldDmgMult: 1.45
       });
     }
-    en.shootCd = (isP2 ? 1.6 : 1.98) / fRate;
+    en.shootCd = (isP2 ? 1.52 : 1.9) / fRate;
   }
 
   // Dual Telegraphed Rail-Laser Lanes
@@ -1329,23 +1400,25 @@ function updateBattleshipBoss(en, dt, slowMult, speedMult, target, dist, dx, dy,
         trackPlayer: true,
         color: isP2 ? '#f43f5e' : '#38bdf8',
         coreColor: '#ffffff',
+        shieldBreaker: true,
+        shieldDmgMult: 1.45,
         _firedSfx: false
       });
     }
-    en.specialCd = (isP2 ? 3.9 : 4.7) / Math.sqrt(fRate);
+    en.specialCd = (isP2 ? 3.7 : 4.5) / Math.sqrt(fRate);
   }
 }
 
 function updateOverlordBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, halfWorld, helpers) {
   const isP2 = en.phase >= 2;
   const pSpd = en.projSpeedMult || 1;
-  const fRate = Math.sqrt(en.fireRateMult || 1);
+  const fRate = Math.pow(en.fireRateMult || 1, 0.68);
   const laserActive = en.lasers.length > 0;
 
   en.angle += dt * (isP2 ? 1.5 : 1.0) * slowMult;
   en.orbitAngle -= dt * (isP2 ? 3.0 : 2.1) * slowMult;
-  en.wobble += dt * 2.1;
-  en.bladeExpand = Math.max(0, en.bladeExpand - dt * 1.8);
+  en.wobble += dt * 2.1 * slowMult;
+  en.bladeExpand = Math.max(0, en.bladeExpand - dt * 1.8 * slowMult);
 
   const dirX = dx / dist;
   const dirY = dy / dist;
@@ -1360,12 +1433,12 @@ function updateOverlordBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, h
   en.x = clampWorld(en.x + en.vx * dt, halfWorld, en.radius);
   en.y = clampWorld(en.y + en.vy * dt, halfWorld, en.radius);
 
-  // Rapid Phase Bursts
+  // Rapid Shield-Breaker Phase Bursts
   en.shootCd -= dt * slowMult;
   if (en.shootCd <= 0) {
     const baseA = Math.atan2(dy, dx);
     const shots = isP2 ? 5 : 3;
-    const bSpd = (isP2 ? 315 : 275) * pSpd;
+    const bSpd = (isP2 ? 325 : 284) * pSpd;
     for (let k = 0; k < shots; k++) {
       const a = baseA + (k - (shots - 1) / 2) * 0.14;
       helpers?.spawnEnemyBullet?.({
@@ -1373,13 +1446,15 @@ function updateOverlordBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, h
         y: en.y + Math.sin(a) * (en.radius * 0.75),
         vx: Math.cos(a) * bSpd,
         vy: Math.sin(a) * bSpd,
-        radius: 6,
-        dmg: Math.round(en.dmg * 0.58),
+        radius: 6.2,
+        dmg: Math.round(en.dmg * 0.6),
         color: k % 2 === 0 ? '#22d3ee' : '#facc15',
-        life: 3.3
+        life: 3.3,
+        shieldBreaker: true,
+        shieldDmgMult: 1.45
       });
     }
-    en.shootCd = (isP2 ? 1.0 : 1.28) / fRate;
+    en.shootCd = (isP2 ? 0.96 : 1.22) / fRate;
   }
 
   // Alternating Specials: Radial Gravity Pulse Ring & Cross-Laser Sweeps
@@ -1395,19 +1470,22 @@ function updateOverlordBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, h
       for (let k = 0; k < count; k++) {
         if (k % 7 === 0) continue;
         const a = offset + (k * TWO_PI) / count;
-        const ringSpd = (k % 2 === 0 ? 225 : 282) * (isP2 ? 1.12 : 1) * pSpd;
+        const ringSpd = (k % 2 === 0 ? 232 : 292) * (isP2 ? 1.12 : 1) * pSpd;
+        const isBreaker = k % 2 === 0;
         helpers?.spawnEnemyBullet?.({
           x: en.x + Math.cos(a) * (en.radius * 0.9),
           y: en.y + Math.sin(a) * (en.radius * 0.9),
           vx: Math.cos(a) * ringSpd,
           vy: Math.sin(a) * ringSpd,
-          radius: 6,
-          dmg: Math.round(en.dmg * 0.58),
-          color: k % 2 === 0 ? '#ec4899' : '#facc15',
-          life: 3.8
+          radius: isBreaker ? 6.4 : 5.8,
+          dmg: Math.round(en.dmg * 0.6),
+          color: isBreaker ? '#ec4899' : '#facc15',
+          life: 3.8,
+          shieldBreaker: isBreaker,
+          shieldDmgMult: isBreaker ? 1.45 : 1
         });
       }
-      en.specialCd = (isP2 ? 2.3 : 2.85) / Math.sqrt(fRate);
+      en.specialCd = (isP2 ? 2.2 : 2.75) / Math.sqrt(fRate);
     } else {
       en.orbitDir *= -1;
       const spin = (isP2 ? 1.02 : 0.78) * en.orbitDir;
@@ -1429,10 +1507,12 @@ function updateOverlordBoss(en, dt, slowMult, speedMult, target, dist, dx, dy, h
           telegraphAngVel: spin * 0.1,
           color: b % 2 === 0 ? '#ec4899' : '#22d3ee',
           coreColor: '#ffffff',
+          shieldBreaker: true,
+          shieldDmgMult: 1.45,
           _firedSfx: false
         });
       }
-      en.specialCd = (isP2 ? 4.1 : 4.8) / Math.sqrt(fRate);
+      en.specialCd = (isP2 ? 3.9 : 4.6) / Math.sqrt(fRate);
     }
   }
 }
@@ -1449,15 +1529,16 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
   const perpY = dirX * en.orbitDir;
   const pSpd = en.projSpeedMult || 1;
   const fRate = en.fireRateMult || 1;
+  const w = en.wave || 1;
 
   // 1) SWARM CHIMERA: twin-fuselage hunter with dual rapid bursts & periodic side-step dash
   if (en.fusedType === 'chimera') {
-    en.wobble += dt * 4.5;
+    en.wobble += dt * 4.5 * slowMult;
 
     if (en.dashTimer > 0) {
-      en.dashTimer -= dt;
-      en.vx = en.dashVx;
-      en.vy = en.dashVy;
+      en.dashTimer -= dt * slowMult;
+      en.vx = en.dashVx * slowMult;
+      en.vy = en.dashVy * slowMult;
       en.angle = Math.atan2(dy, dx);
     } else {
       const weave = Math.sin(en.wobble) * 0.6;
@@ -1466,14 +1547,14 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
       const spd = en.speed * slowMult * speedMult;
       en.vx = moveX * spd;
       en.vy = moveY * spd;
-      en.angle = turnToward(en.angle, Math.atan2(dy, dx), 6.5 * dt);
+      en.angle = turnToward(en.angle, Math.atan2(dy, dx), 6.5 * dt * slowMult);
 
       en.dashCd -= dt * slowMult;
       if (en.dashCd <= 0 && dist < 440) {
         en.orbitDir *= -1;
         en.dashTimer = 0.28;
         const sideA = Math.atan2(dy, dx) + en.orbitDir * (Math.PI * 0.44);
-        const dashSpd = 460 * slowMult * speedMult;
+        const dashSpd = 460 * speedMult;
         en.dashVx = Math.cos(sideA) * dashSpd;
         en.dashVy = Math.sin(sideA) * dashSpd;
         en.dashCd = 2.35 / Math.sqrt(fRate);
@@ -1493,7 +1574,8 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
         const aim = Math.atan2(dy, dx);
         const cosA = Math.cos(aim);
         const sinA = Math.sin(aim);
-        const bSpd = 310 * pSpd;
+        const bSpd = 315 * pSpd;
+        const isBreaker = w >= 6;
         for (const side of [-1, 1]) {
           const ly = side * (en.radius * 0.54);
           const bx = en.x + en.radius * 0.8 * cosA - ly * sinA;
@@ -1503,10 +1585,12 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
             y: by,
             vx: cosA * bSpd,
             vy: sinA * bSpd,
-            radius: 5.2,
+            radius: 5.4,
             dmg: Math.round(en.dmg * 0.56),
             color: side > 0 ? '#fb923c' : '#fde047',
-            life: 2.8
+            life: 2.8,
+            shieldBreaker: isBreaker,
+            shieldDmgMult: isBreaker ? 1.45 : 1
           });
         }
       }
@@ -1521,34 +1605,36 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
     return;
   }
 
-  // 2) PRISM MATRIX: tri-core heavy artillery saucer firing triple plasma spreads + red sniper lock
+  // 2) PRISM MATRIX: tri-core heavy artillery saucer firing triple plasma spreads + Shield-Breaker sniper lock
   if (en.fusedType === 'prism_matrix') {
-    en.wobble += dt * 2.0 * en.orbitDir;
+    en.wobble += dt * 2.0 * en.orbitDir * slowMult;
 
     if (en.sniperState === 'aiming') {
       en.vx *= 0.85;
       en.vy *= 0.85;
-      en.aimTimer += dt;
+      en.aimTimer += dt * slowMult;
       if (en.aimTimer < en.aimDuration * 0.56) {
-        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 3.2 * dt);
+        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 3.2 * dt * slowMult);
       }
       en.angle = en.aimAngle;
 
       if (en.aimTimer >= en.aimDuration) {
-        const boltSpd = 560 * pSpd;
+        const boltSpd = 575 * pSpd;
         helpers?.spawnEnemyBullet?.({
           x: en.x + Math.cos(en.aimAngle) * (en.radius + 8),
           y: en.y + Math.sin(en.aimAngle) * (en.radius + 8),
           vx: Math.cos(en.aimAngle) * boltSpd,
           vy: Math.sin(en.aimAngle) * boltSpd,
-          radius: 6.8,
-          dmg: Math.round(en.dmg * 0.95),
+          radius: 7.0,
+          dmg: Math.round(en.dmg * 0.96),
           color: '#f43f5e',
-          life: 2.5
+          life: 2.5,
+          shieldBreaker: true,
+          shieldDmgMult: 1.45
         });
         en.sniperState = 'move';
         en.aimTimer = 0;
-        en.sniperCd = 3.1 / Math.sqrt(fRate);
+        en.sniperCd = 3.0 / Math.sqrt(fRate);
       }
     } else {
       en.angle = Math.atan2(dy, dx);
@@ -1569,9 +1655,10 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
       en.shootCd -= dt * slowMult;
       if (en.shootCd <= 0 && dist < 540) {
         const baseA = Math.atan2(dy, dx);
-        const bSpd = 250 * pSpd;
+        const bSpd = 256 * pSpd;
         for (let k = -1; k <= 1; k++) {
           const a = baseA + k * 0.24;
+          const isBreaker = k === 0 && w >= 5;
           helpers?.spawnEnemyBullet?.({
             x: en.x + Math.cos(a) * (en.radius * 0.85),
             y: en.y + Math.sin(a) * (en.radius * 0.85),
@@ -1580,10 +1667,12 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
             radius: 6,
             dmg: Math.round(en.dmg * 0.58),
             color: k === 0 ? '#22d3ee' : '#c084fc',
-            life: 3.1
+            life: 3.1,
+            shieldBreaker: isBreaker,
+            shieldDmgMult: isBreaker ? 1.45 : 1
           });
         }
-        en.shootCd = 1.65 / fRate;
+        en.shootCd = 1.6 / fRate;
       }
 
       // Red Sniper Lock
@@ -1603,9 +1692,9 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
   // 3) TITAN JUGGERNAUT: frontal shield arc, heavy flak burst, and ramming shockwaves
   if (en.fusedType === 'juggernaut') {
     if (en.lancerState === 'charging') {
-      en.chargeTimer += dt;
+      en.chargeTimer += dt * slowMult;
       if (en.chargeTimer < 0.44) {
-        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 4.2 * dt);
+        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 4.2 * dt * slowMult);
       }
       en.angle = en.aimAngle;
       en.vx = -Math.cos(en.angle) * 26 * slowMult;
@@ -1614,16 +1703,16 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
       if (en.chargeTimer >= 0.68) {
         en.lancerState = 'dashing';
         en.dashTimer = 0.62;
-        const dashSpd = 425 * slowMult * speedMult;
+        const dashSpd = 425 * speedMult;
         en.dashVx = Math.cos(en.aimAngle) * dashSpd;
         en.dashVy = Math.sin(en.aimAngle) * dashSpd;
         helpers?.spawnShockwave?.(en.x, en.y, en.radius * 3.4, '#38bdf8');
       }
     } else if (en.lancerState === 'dashing') {
-      en.dashTimer -= dt;
+      en.dashTimer -= dt * slowMult;
       en.angle = en.aimAngle;
-      en.vx = en.dashVx;
-      en.vy = en.dashVy;
+      en.vx = en.dashVx * slowMult;
+      en.vy = en.dashVy * slowMult;
 
       if (en.dashTimer <= 0) {
         en.lancerState = 'stalk';
@@ -1631,7 +1720,8 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
         en.dashCd = 3.0 / Math.sqrt(fRate);
         // Terminal ramming shockwave + radial flak ring!
         helpers?.spawnShockwave?.(en.x, en.y, en.radius * 3.8, '#ef4444');
-        const ringSpd = 220 * pSpd;
+        const ringSpd = 228 * pSpd;
+        const isBreaker = w >= 6;
         for (let k = 0; k < 6; k++) {
           const a = en.angle + (k * TWO_PI) / 6;
           helpers?.spawnEnemyBullet?.({
@@ -1642,21 +1732,24 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
             radius: 6.2,
             dmg: Math.round(en.dmg * 0.56),
             color: '#facc15',
-            life: 2.2
+            life: 2.2,
+            shieldBreaker: isBreaker,
+            shieldDmgMult: isBreaker ? 1.45 : 1
           });
         }
       }
     } else {
-      en.angle = turnToward(en.angle, Math.atan2(dy, dx), 3.4 * dt);
+      en.angle = turnToward(en.angle, Math.atan2(dy, dx), 3.4 * dt * slowMult);
       const spd = en.speed * slowMult * speedMult;
       en.vx = dirX * spd;
       en.vy = dirY * spd;
 
-      // Heavy 5-shell flak burst
+      // Heavy 5-shell flak burst (Shield-Breaker at Wave 6+)
       en.shootCd -= dt * slowMult;
       if (en.shootCd <= 0 && dist < 440) {
         const baseA = Math.atan2(dy, dx);
-        const bSpd = 245 * pSpd;
+        const bSpd = 252 * pSpd;
+        const isBreaker = w >= 6;
         for (let k = -2; k <= 2; k++) {
           const a = baseA + k * 0.16;
           helpers?.spawnEnemyBullet?.({
@@ -1667,10 +1760,12 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
             radius: 6.4,
             dmg: Math.round(en.dmg * 0.54),
             color: k % 2 === 0 ? '#ef4444' : '#fb923c',
-            life: 2.6
+            life: 2.6,
+            shieldBreaker: isBreaker && k % 2 === 0,
+            shieldDmgMult: isBreaker && k % 2 === 0 ? 1.45 : 1
           });
         }
-        en.shootCd = 2.0 / fRate;
+        en.shootCd = 1.95 / fRate;
       }
 
       en.dashCd -= dt * slowMult;
@@ -1687,14 +1782,14 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
   }
 
   // 4) APEX HYBRID: composite multi-wing super-craft — ranged volleys + dash burst + splits into 2 minis
-  en.wobble += dt * 3.4;
+  en.wobble += dt * 3.4 * slowMult;
   if (en.dashTimer > 0) {
-    en.dashTimer -= dt;
-    en.vx = en.dashVx;
-    en.vy = en.dashVy;
+    en.dashTimer -= dt * slowMult;
+    en.vx = en.dashVx * slowMult;
+    en.vy = en.dashVy * slowMult;
     en.angle = Math.atan2(en.vy, en.vx);
   } else {
-    en.angle = turnToward(en.angle, Math.atan2(dy, dx), 5.0 * dt);
+    en.angle = turnToward(en.angle, Math.atan2(dy, dx), 5.0 * dt * slowMult);
     const moveX = dirX * (dist > 200 ? 0.85 : 0.25) + perpX * Math.sin(en.wobble * 0.65) * 0.68;
     const moveY = dirY * (dist > 200 ? 0.85 : 0.25) + perpY * Math.sin(en.wobble * 0.65) * 0.68;
     const spd = en.speed * slowMult * speedMult;
@@ -1706,7 +1801,7 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
       en.dashTimer = 0.34;
       const dashA = Math.atan2(dy, dx) + en.orbitDir * 0.28;
       en.orbitDir *= -1;
-      const dashSpd = 430 * slowMult * speedMult;
+      const dashSpd = 430 * speedMult;
       en.dashVx = Math.cos(dashA) * dashSpd;
       en.dashVy = Math.sin(dashA) * dashSpd;
       en.dashCd = 2.85 / Math.sqrt(fRate);
@@ -1721,11 +1816,13 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
   if (en.shootCd <= 0 && dist < 520) {
     en.burstPhase = (en.burstPhase + 1) % 2;
     const baseA = Math.atan2(dy, dx);
-    const bSpd = 270 * pSpd;
+    const bSpd = 278 * pSpd;
     const count = en.burstPhase === 0 ? 4 : 3;
     const spread = en.burstPhase === 0 ? 0.16 : 0.24;
+    const isBreakerWave = w >= 6;
     for (let k = 0; k < count; k++) {
       const a = baseA + (k - (count - 1) / 2) * spread;
+      const isBreaker = isBreakerWave && k % 2 === 0;
       helpers?.spawnEnemyBullet?.({
         x: en.x + Math.cos(a) * (en.radius * 0.8),
         y: en.y + Math.sin(a) * (en.radius * 0.8),
@@ -1734,10 +1831,12 @@ function updateFusedBehavior(en, dt, slowMult, speedMult, target, dist, dx, dy, 
         radius: 5.8,
         dmg: Math.round(en.dmg * 0.58),
         color: k % 2 === 0 ? '#ec4899' : '#22d3ee',
-        life: 3.1
+        life: 3.1,
+        shieldBreaker: isBreaker,
+        shieldDmgMult: isBreaker ? 1.45 : 1
       });
     }
-    en.shootCd = 1.5 / fRate;
+    en.shootCd = 1.45 / fRate;
   }
 }
 
@@ -1769,7 +1868,7 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
   // Hull-archetype movement signatures
   let moveX = dirX;
   let moveY = dirY;
-  en.wobble += dt * (en.hullArchetype === 'sawblade' ? 7.5 : 4.2);
+  en.wobble += dt * (en.hullArchetype === 'sawblade' ? 7.5 : 4.2) * slowMult;
 
   if (en.hullArchetype === 'mantis') {
     const arc = Math.sin(en.wobble * 0.85) * 0.78;
@@ -1784,7 +1883,7 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
       moveX = dirX * 0.75 + perpX * 0.55;
       moveY = dirY * 0.75 + perpY * 0.55;
     }
-    en.angle += dt * (en.berserkActive ? 4.4 : 2.6) * en.orbitDir;
+    en.angle += dt * (en.berserkActive ? 4.4 : 2.6) * en.orbitDir * slowMult;
   } else if (en.hullArchetype === 'monolith') {
     if ((hasMortar || hasFlankVolley) && dist < 245) {
       moveX = perpX * 0.65 - dirX * 0.25;
@@ -1793,9 +1892,9 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
       moveX = dirX * 0.88 + perpX * Math.sin(en.wobble * 0.4) * 0.28;
       moveY = dirY * 0.88 + perpY * Math.sin(en.wobble * 0.4) * 0.28;
     }
-    en.angle = turnToward(en.angle, Math.atan2(dy, dx), 3.2 * dt);
+    en.angle = turnToward(en.angle, Math.atan2(dy, dx), 3.2 * dt * slowMult);
   } else if (en.hullArchetype === 'sawblade') {
-    en.angle += dt * (en.berserkActive ? 11.5 : 7.5) * en.orbitDir;
+    en.angle += dt * (en.berserkActive ? 11.5 : 7.5) * en.orbitDir * slowMult;
     moveX = dirX * 1.06 + perpX * Math.sin(en.wobble * 0.5) * 0.24;
     moveY = dirY * 1.06 + perpY * Math.sin(en.wobble * 0.5) * 0.24;
   } else {
@@ -1855,12 +1954,14 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
         helpers?.spawnEnemyBullet?.({
           x: en.x,
           y: en.y,
-          vx: Math.cos(aim) * 255 * pSpd,
-          vy: Math.sin(aim) * 255 * pSpd,
+          vx: Math.cos(aim) * 260 * pSpd,
+          vy: Math.sin(aim) * 260 * pSpd,
           radius: 7,
           dmg: mortarDmg,
           color: '#f43f5e',
-          life: 3.0
+          life: 3.0,
+          shieldBreaker: en.wave >= 6,
+          shieldDmgMult: en.wave >= 6 ? 1.45 : 1
         });
       }
       en.mortarFlash = 0.42;
@@ -1873,9 +1974,11 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
     en.flankVolleyCd -= dt * slowMult * berserkCd;
     if (en.flankVolleyCd <= 0 && dist < 520) {
       const baseA = Math.atan2(dy, dx);
-      const bSpd = 255 * pSpd;
+      const bSpd = 262 * pSpd;
+      const isLateBreaker = (en.wave || 1) >= 6;
       for (let k = -1; k <= 1; k++) {
         const a = baseA + k * 0.26;
+        const isBreaker = isLateBreaker && k === 0;
         helpers?.spawnEnemyBullet?.({
           x: en.x + Math.cos(a) * (en.radius * 0.8),
           y: en.y + Math.sin(a) * (en.radius * 0.8),
@@ -1884,17 +1987,19 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
           radius: 5.4,
           dmg: Math.round(en.dmg * 0.65),
           color: k === 0 ? en.coreColor : en.accentColor,
-          life: 2.9
+          life: 2.9,
+          shieldBreaker: isBreaker,
+          shieldDmgMult: isBreaker ? 1.45 : 1
         });
       }
-      en.flankVolleyCd = (2.15 + Math.random() * 0.5) / fRate;
+      en.flankVolleyCd = (2.1 + Math.random() * 0.45) / fRate;
     }
   } else if (en.shoots && (en.hullArchetype === 'orbiter' || en.hullArchetype === 'monolith')) {
     // Baseline ranged pressure for Orbiter / Monolith when they didn't roll flank_volley
     en.shootCd -= dt * slowMult * berserkCd;
     if (en.shootCd <= 0 && dist < 470) {
       const baseA = Math.atan2(dy, dx);
-      const bSpd = 235 * pSpd;
+      const bSpd = 242 * pSpd;
       helpers?.spawnEnemyBullet?.({
         x: en.x + Math.cos(baseA) * (en.radius * 0.8),
         y: en.y + Math.sin(baseA) * (en.radius * 0.8),
@@ -1905,7 +2010,7 @@ function updateAiEvolvedBehavior(en, dt, slowMult, speedMult, player, target, di
         color: en.coreColor || '#38bdf8',
         life: 2.9
       });
-      en.shootCd = 2.0 / fRate;
+      en.shootCd = 1.95 / fRate;
     }
   }
 }
@@ -1914,7 +2019,11 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
   const target = helpers.tauntTarget || player;
   // TRUE INFINITE OPEN WORLD: only clamp when helpers.halfWorld is explicitly finite
   const halfWorld = Number.isFinite(helpers.halfWorld) ? helpers.halfWorld : Infinity;
-  const slowMult = en.slowTimer > 0 ? 0.45 : 1;
+  const cryoSlow = en.slowTimer > 0 ? 0.45 : 1;
+  const rawTimeSlow = helpers.timeSlowMult;
+  const timeSlowMult = Number.isFinite(rawTimeSlow) ? clamp(rawTimeSlow, 0.15, 2.0) : 1.0;
+  en.timeSlowMult = timeSlowMult;
+  const slowMult = cryoSlow * timeSlowMult;
   const speedMult = helpers.enemySpeedMult ?? player.enemySpeedMult ?? 1;
 
   const dx = target.x - en.x;
@@ -1951,7 +2060,7 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
         break;
     }
 
-    updateBossLasers(en, dt, slowMult, player, helpers);
+    updateBossLasers(en, dt, slowMult, timeSlowMult, player, helpers);
     return;
   }
 
@@ -1978,28 +2087,30 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
     if (en.sniperState === 'aiming') {
       en.vx = 0;
       en.vy = 0;
-      en.aimTimer += dt;
+      en.aimTimer += dt * slowMult;
       const lockCut = en.aimDuration * 0.58;
       if (en.aimTimer < lockCut) {
-        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 3.6 * dt);
+        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 3.6 * dt * slowMult);
       }
       en.angle = en.aimAngle;
 
       if (en.aimTimer >= en.aimDuration) {
-        const boltSpeed = 530 * pSpd;
+        const boltSpeed = 545 * pSpd;
         helpers.spawnEnemyBullet?.({
           x: en.x + Math.cos(en.aimAngle) * (en.radius + 8),
           y: en.y + Math.sin(en.aimAngle) * (en.radius + 8),
           vx: Math.cos(en.aimAngle) * boltSpeed,
           vy: Math.sin(en.aimAngle) * boltSpeed,
-          radius: 5.5,
-          dmg: Math.round(en.dmg * 1.12),
+          radius: 5.8,
+          dmg: Math.round(en.dmg * 1.14),
           color: '#f43f5e',
-          life: 2.3
+          life: 2.35,
+          shieldBreaker: true,
+          shieldDmgMult: 1.45
         });
         en.sniperState = 'move';
         en.aimTimer = 0;
-        en.shootCd = (2.3 + Math.random() * 0.55) / Math.sqrt(fRate);
+        en.shootCd = (2.25 + Math.random() * 0.5) / Math.pow(fRate, 0.65);
       }
     } else {
       en.angle = Math.atan2(dy, dx);
@@ -2037,9 +2148,9 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
 
   if (en.type === 'lancer') {
     if (en.lancerState === 'charging') {
-      en.chargeTimer += dt;
+      en.chargeTimer += dt * slowMult;
       if (en.chargeTimer < 0.40) {
-        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 5.8 * dt);
+        en.aimAngle = turnToward(en.aimAngle, Math.atan2(dy, dx), 5.8 * dt * slowMult);
       }
       en.angle = en.aimAngle;
       en.vx = -Math.cos(en.angle) * 24 * slowMult;
@@ -2050,7 +2161,7 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
       if (en.chargeTimer >= 0.62) {
         en.lancerState = 'dashing';
         en.dashTimer = 0.56;
-        const dashSpd = (445 + Math.min(115, (w - 1) * 14)) * slowMult * speedMult;
+        const dashSpd = (445 + Math.min(125, (w - 1) * 14)) * speedMult;
         en.dashVx = Math.cos(en.aimAngle) * dashSpd;
         en.dashVy = Math.sin(en.aimAngle) * dashSpd;
       }
@@ -2058,10 +2169,10 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
     }
 
     if (en.lancerState === 'dashing') {
-      en.dashTimer -= dt;
+      en.dashTimer -= dt * slowMult;
       en.angle = en.aimAngle;
-      en.vx = en.dashVx;
-      en.vy = en.dashVy;
+      en.vx = en.dashVx * slowMult;
+      en.vy = en.dashVy * slowMult;
       en.x = clampWorld(en.x + en.vx * dt, halfWorld, en.radius);
       en.y = clampWorld(en.y + en.vy * dt, halfWorld, en.radius);
 
@@ -2095,7 +2206,7 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
   let moveY = dirY;
 
   if (en.type === 'viper') {
-    en.wobble += dt * 5.0;
+    en.wobble += dt * 5.0 * slowMult;
     const perpX = -dirY;
     const perpY = dirX;
     const weave = Math.sin(en.wobble) * 0.74;
@@ -2110,7 +2221,7 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
       moveY = perpY * 0.88 - dirY * (dist < 160 ? 0.35 : 0.12);
     }
   } else if (en.type === 'splitter') {
-    en.wobble += dt * 5.2;
+    en.wobble += dt * 5.2 * slowMult;
   }
 
   const spd = en.speed * slowMult * speedMult;
@@ -2122,8 +2233,8 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
   // Saucer plasma orb shooting (scales into twin angled bolts at Wave 6+)
   if (en.type === 'saucer' && en.shoots) {
     en.shootCd -= dt * slowMult;
-    if (en.shootCd <= 0 && dist < 470) {
-      const bSpd = 230 * pSpd;
+    if (en.shootCd <= 0 && dist < 480) {
+      const bSpd = 235 * pSpd;
       const baseA = Math.atan2(dy, dx);
       if (w >= 6) {
         for (const off of [-0.14, 0.14]) {
@@ -2133,10 +2244,10 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
             y: en.y,
             vx: Math.cos(a) * bSpd,
             vy: Math.sin(a) * bSpd,
-            radius: 5.2,
-            dmg: Math.round(en.dmg * 0.85),
+            radius: 5.4,
+            dmg: Math.round(en.dmg * 0.86),
             color: '#e879f9',
-            life: 2.9
+            life: 2.95
           });
         }
       } else {
@@ -2151,28 +2262,32 @@ export function updateEnemyBehavior(en, dt, player, helpers = {}) {
           life: 2.9
         });
       }
-      en.shootCd = 2.15 / fRate;
+      en.shootCd = 2.1 / fRate;
     }
   } else if (en.type === 'cruiser' && en.shoots && w >= 4) {
-    // Wave 4+ Cruisers fire defensive close-range 3-orb pulse so players can't AFK-orbit
+    // Wave 4+ Cruisers fire defensive 3-orb pulse; Wave 6+ upgrades to Shield-Breaker energy bolts!
     en.shootCd -= dt * slowMult;
-    if (en.shootCd <= 0 && dist < 290) {
+    const isShieldBreakerWave = w >= 6;
+    const engageDist = isShieldBreakerWave ? 345 : 290;
+    if (en.shootCd <= 0 && dist < engageDist) {
       const baseA = Math.atan2(dy, dx);
-      const bSpd = 205 * pSpd;
+      const bSpd = (isShieldBreakerWave ? 225 : 205) * pSpd;
       for (let k = -1; k <= 1; k++) {
-        const a = baseA + k * 0.34;
+        const a = baseA + k * 0.32;
         helpers.spawnEnemyBullet?.({
           x: en.x + Math.cos(a) * (en.radius * 0.85),
           y: en.y + Math.sin(a) * (en.radius * 0.85),
           vx: Math.cos(a) * bSpd,
           vy: Math.sin(a) * bSpd,
-          radius: 5.5,
-          dmg: Math.round(en.dmg * 0.6),
-          color: '#38bdf8',
-          life: 2.3
+          radius: isShieldBreakerWave ? 6.0 : 5.5,
+          dmg: Math.round(en.dmg * (isShieldBreakerWave ? 0.65 : 0.6)),
+          color: isShieldBreakerWave ? '#f59e0b' : '#38bdf8',
+          life: isShieldBreakerWave ? 2.55 : 2.3,
+          shieldBreaker: isShieldBreakerWave,
+          shieldDmgMult: isShieldBreakerWave ? 1.45 : 1
         });
       }
-      en.shootCd = 2.6 / Math.sqrt(fRate);
+      en.shootCd = (isShieldBreakerWave ? 2.25 : 2.55) / Math.pow(fRate, 0.65);
     }
   }
 }
@@ -2189,14 +2304,80 @@ function getBodyColor(en) {
 
 function getArmorTones(en, bodyCol) {
   if (en.hitFlash > 0) {
-    return { lit: '#ffffff', base: '#f8fafc', dark: '#cbd5e1', chassis: '#94a3b8' };
+    return { lit: '#ffffff', base: '#f8fafc', dark: '#cbd5e1', chassis: '#94a3b8', rim: '#ffffff' };
   }
   return {
-    lit: shadeHex(bodyCol, 0.28),
+    lit: shadeHex(bodyCol, 0.34),
     base: bodyCol,
-    dark: shadeHex(bodyCol, -0.34),
-    chassis: shadeHex(bodyCol, -0.58)
+    dark: shadeHex(bodyCol, -0.38),
+    chassis: shadeHex(bodyCol, -0.62),
+    rim: shadeHex(bodyCol, 0.62)
   };
+}
+
+// High-contrast dark silhouette backplate (zero blur, O(1) arc) so every craft reads
+// sharply over intense late-game laser, shockwave, and explosion FX at 120 FPS.
+function drawSilhouetteBackplate(ctx, r, alpha = 0.42) {
+  ctx.fillStyle = `rgba(2, 6, 23, ${alpha})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.16, 0, TWO_PI);
+  ctx.fill();
+}
+
+// Crisp Chronos Time-Dilation visual feedback ring when slowed by Time-Warp Nitro
+function drawTimeSlowAura(ctx, en, nowSec) {
+  if (!Number.isFinite(en.timeSlowMult) || en.timeSlowMult >= 0.85) return;
+  const r = en.radius * (en.isBoss ? 1.24 : 1.32);
+  const spin = -nowSec * 1.6;
+  ctx.save();
+  ctx.translate(en.x, en.y);
+  ctx.strokeStyle = 'rgba(168, 85, 247, 0.62)';
+  ctx.lineWidth = en.isBoss ? 3.2 : 2.1;
+  ctx.setLineDash([7, 5]);
+  ctx.lineDashOffset = -nowSec * 22;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TWO_PI);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 4 violet-cyan chronometer ticks
+  ctx.strokeStyle = '#67e8f9';
+  ctx.lineWidth = en.isBoss ? 2.4 : 1.6;
+  for (let i = 0; i < 4; i++) {
+    const a = spin + (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (r - 4), Math.sin(a) * (r - 4));
+    ctx.lineTo(Math.cos(a) * (r + 4), Math.sin(a) * (r + 4));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Crisp rotating tactical threat frame behind Bosses for unmistakable silhouette clarity
+function drawBossThreatFrame(ctx, en, nowSec) {
+  const r = en.radius * 1.28;
+  const isP2 = en.phase >= 2;
+  const spin = nowSec * (isP2 ? 0.95 : 0.48);
+  ctx.save();
+  ctx.translate(en.x, en.y);
+
+  // Dark silhouette contrast ring behind boss hull
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.46)';
+  ctx.beginPath();
+  ctx.arc(0, 0, en.radius * 1.15, 0, TWO_PI);
+  ctx.fill();
+
+  // 4 rotating tactical lock arcs
+  ctx.strokeStyle = isP2 ? '#fb923c' : en.accentColor || '#f43f5e';
+  ctx.globalAlpha = isP2 ? 0.72 : 0.44;
+  ctx.lineWidth = isP2 ? 3.0 : 2.2;
+  for (let i = 0; i < 4; i++) {
+    const a0 = spin + (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, a0 - 0.28, a0 + 0.28);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawThrusterNozzle(ctx, x, y, halfW, flameLen, outerCol, coreCol = '#fef9c3') {
@@ -3210,6 +3391,9 @@ function drawFusionAura(ctx, r, en, nowSec) {
   const c2 = en.sourceColors?.[1] || en.accentColor;
 
   ctx.save();
+  // Dark silhouette contrast backplate so fused mini-bosses pop over dense FX
+  drawSilhouetteBackplate(ctx, r, 0.5);
+
   // Entry shock flare
   if (en.fusePulse > 0) {
     ctx.globalAlpha = en.fusePulse * 0.7;
@@ -3220,16 +3404,25 @@ function drawFusionAura(ctx, r, en, nowSec) {
     ctx.stroke();
   }
 
-  // Rotating crackling composite fusion energy arcs
-  ctx.globalAlpha = 0.65;
-  ctx.lineWidth = 2.2;
+  // Rotating crackling composite fusion energy arcs + diamond anchor nodes
+  ctx.globalAlpha = 0.8;
+  ctx.lineWidth = 2.6;
   const spin = nowSec * 2.8;
+  const auraR = r * (1.22 + pulse * 0.06);
   for (let i = 0; i < 3; i++) {
     const a0 = spin + (i * TWO_PI) / 3;
     ctx.strokeStyle = i % 2 === 0 ? c1 : c2;
     ctx.beginPath();
-    ctx.arc(0, 0, r * (1.2 + pulse * 0.06), a0, a0 + 0.95);
+    ctx.arc(0, 0, auraR, a0, a0 + 0.95);
     ctx.stroke();
+
+    // Crisp specular fusion pip at arc leading tip
+    const tipX = Math.cos(a0 + 0.95) * auraR;
+    const tipY = Math.sin(a0 + 0.95) * auraR;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 2.5, 0, TWO_PI);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -3585,12 +3778,24 @@ function drawAiEvolvedEnemy(ctx, en, nowSec, bodyCol) {
   ctx.save();
   ctx.translate(en.x, en.y);
 
-  // Subtle AI-Evolved Holographic Diamond Ring
+  // Dark silhouette contrast backplate so AI-Evolved species cut cleanly through intense FX
+  drawSilhouetteBackplate(ctx, r, 0.48);
+
+  // Distinct rotating hexagonal AI-Evolved tech halo
+  const haloR = r * (1.24 + pulse * 0.06);
+  const haloSpin = nowSec * (en.berserkActive ? 2.4 : 1.1) * en.orbitDir;
   ctx.strokeStyle = en.berserkActive ? '#f43f5e' : en.accentColor || '#a855f7';
-  ctx.globalAlpha = en.berserkActive ? 0.68 : 0.36;
-  ctx.lineWidth = en.berserkActive ? 2.6 : 1.6;
+  ctx.globalAlpha = en.berserkActive ? 0.8 : 0.52;
+  ctx.lineWidth = en.berserkActive ? 2.6 : 1.8;
   ctx.beginPath();
-  ctx.arc(0, 0, r * (1.22 + pulse * 0.06), 0, TWO_PI);
+  for (let s = 0; s < 6; s++) {
+    const a = haloSpin + (s * TWO_PI) / 6;
+    const hx = Math.cos(a) * haloR;
+    const hy = Math.sin(a) * haloR;
+    if (s === 0) ctx.moveTo(hx, hy);
+    else ctx.lineTo(hx, hy);
+  }
+  ctx.closePath();
   ctx.stroke();
   ctx.globalAlpha = 1;
 
@@ -3914,6 +4119,11 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
   ctx.save();
   ctx.translate(en.x, en.y);
 
+  // Subtle dark silhouette contrast backplate (zero blur) so every enemy reads sharply over heavy FX
+  if (en.type !== 'mini') {
+    drawSilhouetteBackplate(ctx, r, 0.38);
+  }
+
   if (en.type === 'scout') {
     // Sleek 2-Tone Shaded Metallic Crimson Dart
     ctx.rotate(en.angle);
@@ -3939,13 +4149,21 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(r * 1.26, 0);
     ctx.lineTo(-r * 0.88, -r * 0.86);
     ctx.lineTo(-r * 0.45, 0);
     ctx.lineTo(-r * 0.88, r * 0.86);
     ctx.closePath();
+    ctx.stroke();
+
+    // Crisp leading-edge rim highlight for high-speed silhouette legibility
+    ctx.strokeStyle = t.rim;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.12, 0);
+    ctx.lineTo(-r * 0.68, -r * 0.66);
     ctx.stroke();
 
     // Recessed center chassis seam + tinted armored cockpit
@@ -3984,7 +4202,7 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(r * 1.18, 0);
     ctx.quadraticCurveTo(r * 0.2, -r * 1.25, -r * 1.05, -r * 0.95);
@@ -3994,6 +4212,14 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.lineTo(-r * 1.05, r * 0.95);
     ctx.quadraticCurveTo(r * 0.2, r * 1.25, r * 1.18, 0);
     ctx.closePath();
+    ctx.stroke();
+
+    // Specular leading-edge curve highlight
+    ctx.strokeStyle = t.rim;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.04, 0);
+    ctx.quadraticCurveTo(r * 0.16, -r * 1.04, -r * 0.82, -r * 0.82);
     ctx.stroke();
 
     drawArmoredCockpit(ctx, r * 0.14, 0, r * 0.34, r * 0.2, '#fde047');
@@ -4017,9 +4243,16 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, TWO_PI);
+    ctx.stroke();
+
+    // Specular upper rim arc
+    ctx.strokeStyle = t.rim;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.91, -Math.PI * 0.82, -Math.PI * 0.05);
     ctx.stroke();
 
     // Panel seam lines
@@ -4048,11 +4281,12 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
 
     drawArmoredCockpit(ctx, 0, 0, r * 0.42, r * 0.42, '#e879f9');
   } else if (en.type === 'cruiser') {
-    // 2-Tone Shaded Hexagonal Armored Dreadnought
+    // 2-Tone Shaded Hexagonal Armored Dreadnought (Wave 6+ shows amber Shield-Breaker emitter arc!)
+    const isShieldBreakerCruiser = (en.wave || 1) >= 6 || !!en.hasShieldBreaker;
     ctx.rotate(en.angle);
     drawThrusterNozzle(ctx, -r * 0.88, -r * 0.34, 4, r * (0.42 + pulse * 0.15), 'rgba(239, 68, 68, 0.6)');
     drawThrusterNozzle(ctx, -r * 0.88, r * 0.34, 4, r * (0.42 + pulse * 0.15), 'rgba(239, 68, 68, 0.6)');
-    drawFrontShieldArc(ctx, r * 1.22, '#38bdf8', Math.PI * 0.36, nowSec, 0);
+    drawFrontShieldArc(ctx, r * 1.22, isShieldBreakerCruiser ? '#f59e0b' : '#38bdf8', Math.PI * 0.36, nowSec, 0);
 
     // Lower shaded hex
     ctx.fillStyle = t.dark;
@@ -4078,7 +4312,7 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3.6;
+    ctx.lineWidth = 3.8;
     ctx.beginPath();
     for (let s = 0; s < 6; s++) {
       const a = (s * TWO_PI) / 6;
@@ -4090,10 +4324,10 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.closePath();
     ctx.stroke();
 
-    // Inner recessed dark armor core + golden reactor
+    // Inner recessed dark armor core + reactor
     ctx.fillStyle = ARMOR_DARK;
-    ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isShieldBreakerCruiser ? '#f59e0b' : '#fca5a5';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let s = 0; s < 6; s++) {
       const a = (s * TWO_PI) / 6;
@@ -4106,13 +4340,13 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = isShieldBreakerCruiser ? '#f59e0b' : '#fde047';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.25, 0, TWO_PI);
+    ctx.arc(0, 0, r * 0.26, 0, TWO_PI);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.11, 0, TWO_PI);
+    ctx.arc(0, 0, r * 0.12, 0, TWO_PI);
     ctx.fill();
   } else if (en.type === 'splitter') {
     // 4-Quadrant Faceted 3D Bevel Amber Prism
@@ -4137,7 +4371,7 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     }
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.moveTo(r * 1.06, 0);
     ctx.lineTo(0, -r * 0.9);
@@ -4181,7 +4415,7 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(r * 1.35, 0);
     ctx.lineTo(-r * 0.85, -r * 0.85);
@@ -4195,19 +4429,25 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.arc(r * 0.15, 0, r * 0.26, 0, TWO_PI);
     ctx.fill();
   } else if (en.type === 'sniper') {
-    // 2-Tone Armored Cyan-Magenta Rail Needle
+    // 2-Tone Armored Cyan-Magenta Rail Needle (Shield-Breaker Rail Cannon)
     ctx.rotate(en.angle);
     drawThrusterNozzle(ctx, -r * 0.85, 0, 3.2, r * (0.48 + pulse * 0.18), 'rgba(34, 211, 238, 0.65)');
 
-    // Metallic Magnetic Rail Barrel + Glowing Accelerator Strip
+    // Metallic Magnetic Rail Barrel + Glowing Shield-Breaker Accelerator Strip
     ctx.fillStyle = ARMOR_MID;
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.5;
     ctx.fillRect(r * 0.18, -3.5, r * 1.38, 7);
     ctx.strokeRect(r * 0.18, -3.5, r * 1.38, 7);
 
     ctx.fillStyle = en.sniperState === 'aiming' ? '#f43f5e' : '#e879f9';
     ctx.fillRect(r * 0.25, -1.5, r * 1.24, 3);
+
+    // High-contrast Shield-Breaker rail muzzle tip spark
+    ctx.fillStyle = en.sniperState === 'aiming' ? '#fef08a' : '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(r * 1.56, 0, en.sniperState === 'aiming' ? 3.4 + pulse * 1.2 : 2.3, 0, TWO_PI);
+    ctx.fill();
 
     // Swept 2-Tone Needle Wings
     ctx.fillStyle = t.dark;
@@ -4234,7 +4474,7 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(r * 1.0, 0);
     ctx.lineTo(-r * 0.25, -r * 0.42);
@@ -4245,6 +4485,14 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.lineTo(-r * 1.15, r * 0.92);
     ctx.lineTo(-r * 0.25, r * 0.42);
     ctx.closePath();
+    ctx.stroke();
+
+    // Specular wing edge highlight
+    ctx.strokeStyle = t.rim;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.85, 0);
+    ctx.lineTo(-r * 0.95, -r * 0.78);
     ctx.stroke();
 
     drawArmoredCockpit(ctx, r * 0.1, 0, r * 0.28, r * 0.22, en.sniperState === 'aiming' ? '#f43f5e' : '#e879f9');
@@ -4309,7 +4557,7 @@ function drawRegularEnemy(ctx, en, nowSec, bodyCol) {
     ctx.fill();
 
     ctx.strokeStyle = DARK_EDGE;
-    ctx.lineWidth = 3.6;
+    ctx.lineWidth = 3.8;
     ctx.beginPath();
     ctx.moveTo(r * 1.32, 0);
     ctx.lineTo(r * 0.12, -r * 1.02);
@@ -4346,6 +4594,7 @@ export function drawEnemy(ctx, en, nowSec = 0) {
 
   if (en.isBoss) {
     drawBossLasers(ctx, en, nowSec);
+    drawBossThreatFrame(ctx, en, nowSec);
 
     switch (en.bossType) {
       case 'carrier':
@@ -4376,18 +4625,22 @@ export function drawEnemy(ctx, en, nowSec = 0) {
       ctx.stroke();
       ctx.restore();
     }
+    drawTimeSlowAura(ctx, en, nowSec);
     return;
   }
 
   if (en.isFused) {
     drawFusedEnemy(ctx, en, nowSec, bodyCol);
+    drawTimeSlowAura(ctx, en, nowSec);
     return;
   }
 
   if (en.isAiEvolved) {
     drawAiEvolvedEnemy(ctx, en, nowSec, bodyCol);
+    drawTimeSlowAura(ctx, en, nowSec);
     return;
   }
 
   drawRegularEnemy(ctx, en, nowSec, bodyCol);
+  drawTimeSlowAura(ctx, en, nowSec);
 }

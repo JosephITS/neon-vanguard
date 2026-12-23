@@ -1,4 +1,4 @@
-// Neon Vanguard v3 — Zero-Dependency Throttled Web Audio Synthesizer
+// Neon Vanguard v4 — Zero-Dependency Throttled Web Audio Synthesizer
 
 const MAX_ACTIVE_VOICES = 20;
 
@@ -31,6 +31,13 @@ const lastPlayed = {
   beaconCapture: -Infinity,
   orbitalWarning: -Infinity,
   aiEvolve: -Infinity,
+  nitroPulse: -Infinity,
+  laserTick: -Infinity,
+  lockOn: -Infinity,
+  wavePulse: -Infinity,
+  revive: -Infinity,
+  shopBuy: -Infinity,
+  jackpotDraft: -Infinity,
 };
 
 let xpPitchStep = 0;
@@ -294,27 +301,40 @@ export const SFX = {
 
     switch (weaponType) {
       case 'rail':
-        playTone(1180, 210, 0.12, 'sawtooth', 0.065);
-        playTone(540, 140, 0.1, 'triangle', 0.045, 0.015);
+      case 'rail_laser':
+        playTone(1320, 220, 0.13, 'sawtooth', 0.068);
+        playTone(620, 145, 0.11, 'triangle', 0.048, 0.014);
         break;
       case 'flak':
+      case 'flak_healer':
         playTone(240, 62, 0.13, 'square', 0.075);
         playNoise(0.085, 'lowpass', 1100, 240, 1.0, 0.06);
         break;
       case 'plasma':
+      case 'laser':
         playTone(560, 260, 0.085, 'sine', 0.06);
         playTone(840, 420, 0.06, 'triangle', 0.03);
+        break;
+      case 'twin_laser_healer':
+        playTone(880, 1140, 0.075, 'sine', 0.052);
+        playTone(1320, 990, 0.08, 'triangle', 0.038, 0.012);
+        break;
+      case 'void_lance':
+        playTone(420, 1080, 0.1, 'sawtooth', 0.055);
+        playTone(1480, 360, 0.11, 'sine', 0.05, 0.01);
         break;
       case 'vulcan':
         playTone(760, 310, 0.045, 'square', 0.038);
         playNoise(0.03, 'highpass', 2400, 1200, 1.0, 0.025);
         break;
       case 'nova':
+      case 'nova_wave':
         playTone(720, 340, 0.09, 'triangle', 0.055);
         playTone(1080, 540, 0.075, 'sine', 0.04, 0.01);
         break;
       case 'missile':
-        playTone(320, 740, 0.1, 'triangle', 0.048);
+      case 'autolock':
+        playTone(340, 780, 0.1, 'triangle', 0.048);
         playNoise(0.11, 'bandpass', 1500, 520, 1.3, 0.045);
         break;
       default:
@@ -512,5 +532,86 @@ export const SFX = {
       playTone(n, n * 1.04, 0.085, i % 2 === 0 ? 'sawtooth' : 'sine', 0.055, 0.02 + i * 0.036, true);
     });
     playNoise(0.24, 'bandpass', 2900, 1150, 3.0, 0.055, 0.04, true, false);
+  },
+
+  // --- v4 Craft Arsenal, Nitro & Shop SFX ---
+
+  nitroPulse(variant = 'nitro') {
+    if (!throttle('nitroPulse', 95)) return;
+    if (variant === 'nitro_chronos' || variant === 'chronos') {
+      // Temporal warp hum + crisp high crystalline bend
+      playTone(110, 74, 0.14, 'sine', 0.065);
+      playTone(460, 310, 0.11, 'triangle', 0.042, 0.01);
+      playNoise(0.12, 'bandpass', 1400, 520, 2.2, 0.045);
+    } else if (variant === 'nitro_solar' || variant === 'solar') {
+      // Blazing solar flare turbine roar
+      playTone(118, 172, 0.13, 'sawtooth', 0.052);
+      playTone(320, 480, 0.1, 'triangle', 0.038, 0.01);
+      playNoise(0.13, 'bandpass', 900, 1950, 1.3, 0.058);
+    } else if (variant === 'nitro_phase' || variant === 'phase') {
+      // Sleek phase-shift jet whoosh
+      playTone(165, 290, 0.11, 'triangle', 0.048);
+      playNoise(0.12, 'bandpass', 1800, 760, 1.8, 0.052);
+    } else {
+      // Continuous afterburner turbine rumble + supersonic jet roar
+      playTone(96, 148, 0.12, 'sawtooth', 0.048);
+      playTone(144, 196, 0.1, 'triangle', 0.036, 0.012);
+      playNoise(0.12, 'bandpass', 680, 1620, 1.35, 0.055);
+    }
+  },
+
+  laserTick() {
+    if (!throttle('laserTick', 85)) return;
+    // Focused continuous plasma beam sizzle/resonance
+    playTone(640, 710, 0.08, 'sine', 0.038);
+    playTone(1280, 1140, 0.075, 'sawtooth', 0.022, 0.006);
+    playNoise(0.065, 'bandpass', 2400, 1650, 2.6, 0.026);
+  },
+
+  lockOn() {
+    if (!throttle('lockOn', 70)) return;
+    // Crisp tactical radar target-lock double chirp
+    playTone(1280, 1660, 0.042, 'sine', 0.045);
+    playTone(1760, 2093, 0.048, 'triangle', 0.04, 0.032);
+  },
+
+  wavePulse() {
+    if (!throttle('wavePulse', 180)) return;
+    // Deep expanding shockwave / EMP / gravity wave bloom
+    playTone(185, 42, 0.34, 'sine', 0.135, 0, true);
+    playTone(540, 175, 0.28, 'triangle', 0.07, 0.015, true);
+    playNoise(0.3, 'bandpass', 1650, 240, 1.4, 0.085, 0.01, true, false);
+  },
+
+  revive() {
+    if (!throttle('revive', 400)) return;
+    // Heroic Second Wind emergency reactor surge + clearing EMP chime
+    playTone(140, 48, 0.28, 'sine', 0.16, 0, true);
+    playNoise(0.26, 'bandpass', 2200, 420, 1.5, 0.09, 0.01, true, false);
+    const notes = [392.0, 493.88, 587.33, 783.99, 987.77, 1174.66];
+    notes.forEach((n, i) => {
+      playTone(n, n * 1.02, 0.24, i % 2 === 0 ? 'triangle' : 'sine', 0.078, 0.03 + i * 0.052, true);
+    });
+  },
+
+  shopBuy() {
+    if (!throttle('shopBuy', 90)) return;
+    // Crisp vault acquisition click + shimmering crystalline confirmation chord
+    playTone(880, 1180, 0.045, 'triangle', 0.055, 0, true);
+    const chord = [659.25, 987.77, 1318.51, 1567.98];
+    chord.forEach((n, i) => {
+      playTone(n, n * 1.012, 0.18, 'sine', 0.064, 0.03 + i * 0.042, true);
+    });
+  },
+
+  jackpotDraft() {
+    if (!throttle('jackpotDraft', 220)) return;
+    // High-energy rare jackpot fanfare for All-Epic / AI Synthesis Surge / Chaos drafts
+    playTone(261.63, 523.25, 0.14, 'triangle', 0.07, 0, true);
+    const arp = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+    arp.forEach((n, i) => {
+      playTone(n, n * 1.015, 0.22, i < 4 ? 'triangle' : 'sine', 0.075, 0.02 + i * 0.044, true);
+    });
+    playNoise(0.24, 'highpass', 3600, 1900, 1.4, 0.05, 0.06, true, true);
   },
 };

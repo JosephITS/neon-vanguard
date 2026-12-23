@@ -1,4 +1,4 @@
-// Neon Vanguard v3 — Ship Catalog, Customization & Metallic-Neon Zero-Blur Vector Renderer
+// Neon Vanguard v4 — Ship Catalog, Customization & Metallic-Neon Zero-Blur Vector Renderer
 
 /* =========================================================
    1. WING STYLES & COLOR CUSTOMIZATION PALETTES
@@ -8,31 +8,58 @@ export const WING_STYLES = [
     id: 'swept',
     name: 'Swept Ace',
     desc: 'Balanced twin swept fighter wings with winglets',
+    exotic: false,
   },
   {
     id: 'delta',
     name: 'Stealth Delta',
     desc: 'Razor-sharp wide stealth delta wings',
+    exotic: false,
   },
   {
     id: 'forward',
     name: 'Forward-Swept',
     desc: 'Aggressive forward-cant interceptor wings',
+    exotic: false,
   },
   {
     id: 'xwing',
     name: 'Quad Strike',
     desc: 'Split quad-foil S-wings with cannon pods',
+    exotic: false,
   },
   {
     id: 'saucer',
     name: 'Halo Ring',
     desc: 'Orbital UFO energy ring with rotating beacons',
+    exotic: false,
   },
   {
     id: 'vtol',
     name: 'Heavy VTOL',
     desc: 'Armored gunship wings with twin spinning rotors',
+    exotic: false,
+  },
+  {
+    id: 'seraphim',
+    name: 'Seraphim',
+    desc: 'Angelic layered neon energy feathers',
+    exotic: true,
+    shopItemId: 'wing_seraphim',
+  },
+  {
+    id: 'scythe',
+    name: 'Reaper Scythe',
+    desc: 'Swept twin obsidian-plasma razor blades',
+    exotic: true,
+    shopItemId: 'wing_scythe',
+  },
+  {
+    id: 'quantum_crown',
+    name: 'Quantum Crown',
+    desc: 'Floating segmented holographic wing-arcs',
+    exotic: true,
+    shopItemId: 'wing_quantum_crown',
   },
 ];
 
@@ -115,7 +142,7 @@ export const COLOR_SWATCHES = [
 ];
 
 /* =========================================================
-   2. SHIP CATALOG (Backwards-compatible IDs + v2/v3 stats)
+   2. SHIP CATALOG (Backwards-compatible IDs + v4 Unique Kits)
    ========================================================= */
 export const SHIPS = [
   {
@@ -132,8 +159,16 @@ export const SHIPS = [
       cockpit: '#e0f2fe',
       glow: '#22d3ee',
     },
+    weaponType: 'pulse',
     weaponName: 'Twin Pulse Blasters',
-    passive: '+12% XP gain from all shards',
+    abilityMode: 'nitro',
+    isNitro: true,
+    abilityName: 'NITRO',
+    abilityDesc: 'Hold to continuously afterburn; release to refill tank',
+    hasHealerDrone: false,
+    waveAoeInterval: 0,
+    passive: 'Hold-to-Nitro Thruster & +10% XP',
+    shopOnly: false,
     cost: 0,
     milestoneText: 'Starter Craft',
     hp: 110,
@@ -150,9 +185,8 @@ export const SHIPS = [
     dashCd: 2.9,
     critChance: 0.08,
     armor: 0,
-    xpMult: 1.12,
+    xpMult: 1.1,
     startDrones: 0,
-    weaponType: 'pulse',
     bars: { hp: 66, spd: 80, pwr: 70 },
   },
   {
@@ -169,28 +203,35 @@ export const SHIPS = [
       cockpit: '#fef08a',
       glow: '#fbbf24',
     },
-    weaponName: 'Vulcan Autocannon',
-    passive: '+20% speed & rapid Afterburner dash',
+    weaponType: 'autolock',
+    weaponName: 'Auto-Lock Seeker Missiles',
+    abilityMode: 'nitro_flame',
+    isNitro: true,
+    abilityName: 'NITRO',
+    abilityDesc: 'Hold for scorching Flame Nitro wake; instant refill on release',
+    hasHealerDrone: false,
+    waveAoeInterval: 0,
+    passive: 'Locks onto 3 targets with homing missiles & Flame Nitro',
+    shopOnly: false,
     cost: 160,
     milestoneText: 'Or reach Wave 3 in any run',
     hp: 94,
     speed: 290,
-    fireRate: 6.5,
-    damage: 15,
-    projSpeed: 700,
-    projCount: 1,
-    spread: 0.055,
-    pierce: 1,
-    splash: 0,
-    range: 465,
+    fireRate: 3.3,
+    damage: 18,
+    projSpeed: 630,
+    projCount: 3,
+    spread: 0.22,
+    pierce: 0,
+    splash: 16,
+    range: 485,
     magnet: 100,
     dashCd: 2.0,
     critChance: 0.14,
     armor: 0,
     xpMult: 1.0,
     startDrones: 0,
-    weaponType: 'vulcan',
-    bars: { hp: 54, spd: 98, pwr: 78 },
+    bars: { hp: 54, spd: 98, pwr: 82 },
   },
   {
     id: 'saucer_x9',
@@ -206,28 +247,35 @@ export const SHIPS = [
       cockpit: '#bef264',
       glow: '#4ade80',
     },
-    weaponName: 'Tri-Beam Plasma Arc',
-    passive: 'Tractor Field (+65% XP magnet radius)',
+    weaponType: 'laser',
+    weaponName: 'Continuous Plasma Beam',
+    abilityMode: 'warp_dash',
+    isNitro: false,
+    abilityName: 'WARP',
+    abilityDesc: 'Instant phase-blink teleport + shock burst',
+    hasHealerDrone: false,
+    waveAoeInterval: 3.6,
+    passive: 'Lock-on Plasma Laser, 3.6s Gravity Wave AoE & Tractor Field',
+    shopOnly: false,
     cost: 280,
     milestoneText: 'Or reach Level 7 in a single run',
     hp: 122,
     speed: 234,
-    fireRate: 3.1,
-    damage: 22,
-    projSpeed: 545,
-    projCount: 3,
-    spread: 0.27,
-    pierce: 0,
+    fireRate: 3.4,
+    damage: 24,
+    projSpeed: 600,
+    projCount: 1,
+    spread: 0.12,
+    pierce: 1,
     splash: 0,
-    range: 425,
+    range: 455,
     magnet: 165,
     dashCd: 2.8,
     critChance: 0.11,
     armor: 0.06,
     xpMult: 1.08,
     startDrones: 0,
-    weaponType: 'plasma',
-    bars: { hp: 76, spd: 74, pwr: 82 },
+    bars: { hp: 76, spd: 74, pwr: 85 },
   },
   {
     id: 'sky_fortress',
@@ -243,8 +291,16 @@ export const SHIPS = [
       cockpit: '#fde047',
       glow: '#fb7185',
     },
-    weaponName: 'Explosive Flak Cannon',
-    passive: 'Titanium Hull (High HP & 20% armor)',
+    weaponType: 'flak_healer',
+    weaponName: 'Explosive Flak + Medic Drone',
+    abilityMode: 'emp_pulse',
+    isNitro: false,
+    abilityName: 'PULSE',
+    abilityDesc: 'Massive EMP shockwave clearing enemy bullets & stunning foes',
+    hasHealerDrone: true,
+    waveAoeInterval: 0,
+    passive: 'Built-in Healer Drone, Titanium Armor & Bullet-Clearing Pulse',
+    shopOnly: false,
     cost: 440,
     milestoneText: 'Or defeat 1 Wave Boss',
     hp: 175,
@@ -255,15 +311,14 @@ export const SHIPS = [
     projCount: 1,
     spread: 0.08,
     pierce: 0,
-    splash: 62,
+    splash: 66,
     range: 450,
     magnet: 105,
     dashCd: 3.2,
     critChance: 0.09,
-    armor: 0.20,
+    armor: 0.2,
     xpMult: 1.0,
     startDrones: 0,
-    weaponType: 'flak',
     bars: { hp: 98, spd: 58, pwr: 90 },
   },
   {
@@ -280,27 +335,34 @@ export const SHIPS = [
       cockpit: '#38bdf8',
       glow: '#f472b6',
     },
-    weaponName: 'Piercing Rail Lance',
-    passive: 'Critical Lock (+26% Crit Chance)',
+    weaponType: 'rail_laser',
+    weaponName: 'Piercing Hyper-Rail Lance',
+    abilityMode: 'nitro_phase',
+    isNitro: true,
+    abilityName: 'NITRO',
+    abilityDesc: 'Hold for Phase-Shift Nitro (reduced damage + plasma wake)',
+    hasHealerDrone: false,
+    waveAoeInterval: 0,
+    passive: 'Instant Piercing Rail Beam, +25% Crit & Phase Nitro',
+    shopOnly: false,
     cost: 680,
     milestoneText: 'Or score 6,500+ in a run',
     hp: 102,
     speed: 278,
     fireRate: 2.95,
-    damage: 44,
-    projSpeed: 860,
+    damage: 46,
+    projSpeed: 880,
     projCount: 1,
     spread: 0.035,
-    pierce: 4,
+    pierce: 5,
     splash: 0,
-    range: 535,
+    range: 545,
     magnet: 110,
     dashCd: 2.3,
-    critChance: 0.26,
+    critChance: 0.25,
     armor: 0.04,
     xpMult: 1.0,
     startDrones: 0,
-    weaponType: 'rail',
     bars: { hp: 62, spd: 94, pwr: 96 },
   },
   {
@@ -317,8 +379,16 @@ export const SHIPS = [
       cockpit: '#e0f2fe',
       glow: '#fde047',
     },
-    weaponName: 'Nova Barrage + Drone',
-    passive: 'Starts every run with 1 Orbital Saw Drone',
+    weaponType: 'nova_wave',
+    weaponName: 'Tri-Nova + Cosmic Wave AoE',
+    abilityMode: 'nova_surge',
+    isNitro: false,
+    abilityName: 'SURGE',
+    abilityDesc: 'Unleashes an expanding radial Nova Barrage + brief invuln',
+    hasHealerDrone: false,
+    waveAoeInterval: 4.0,
+    passive: 'Periodic 4s Cosmic Wave AoE + Starts with Orbital Saw Drone',
+    shopOnly: false,
     cost: 980,
     milestoneText: 'Or reach Wave 7 in a run',
     hp: 150,
@@ -337,8 +407,95 @@ export const SHIPS = [
     armor: 0.14,
     xpMult: 1.18,
     startDrones: 1,
-    weaponType: 'nova',
     bars: { hp: 90, spd: 78, pwr: 99 },
+  },
+  {
+    id: 'solaris_apex',
+    name: 'Solaris Apex',
+    category: 'Solar Striker',
+    color: '#fbbf24',
+    accent: '#fffbeb',
+    glow: 'rgba(251, 146, 60, 0.88)',
+    defaultWing: 'seraphim',
+    defaultColors: {
+      hull: '#f59e0b',
+      wings: '#fde047',
+      cockpit: '#fffbeb',
+      glow: '#fb923c',
+    },
+    weaponType: 'twin_laser_healer',
+    weaponName: 'Twin Prismatic Lasers + Healer',
+    abilityMode: 'nitro_solar',
+    isNitro: true,
+    abilityName: 'SOLAR',
+    abilityDesc: 'Hold for blazing Solar Flare Nitro leaving burning star trails',
+    hasHealerDrone: true,
+    waveAoeInterval: 0,
+    passive: 'Twin Prismatic Lasers, Built-in Solar Healer Drone & Solar Flare Nitro',
+    shopOnly: true,
+    cost: 500000,
+    milestoneText: 'Shop Mythic Vault (500K ✦)',
+    hp: 155,
+    speed: 266,
+    fireRate: 4.0,
+    damage: 34,
+    projSpeed: 720,
+    projCount: 2,
+    spread: 0.08,
+    pierce: 2,
+    splash: 18,
+    range: 490,
+    magnet: 145,
+    dashCd: 2.2,
+    critChance: 0.18,
+    armor: 0.16,
+    xpMult: 1.15,
+    startDrones: 0,
+    bars: { hp: 92, spd: 88, pwr: 98 },
+  },
+  {
+    id: 'chronos_sovereign',
+    name: 'Chronos Sovereign',
+    category: 'Relic Super-Fighter',
+    color: '#e879f9',
+    accent: '#fef08a',
+    glow: 'rgba(232, 121, 249, 0.90)',
+    defaultWing: 'quantum_crown',
+    defaultColors: {
+      hull: '#1e1b4b',
+      wings: '#22d3ee',
+      cockpit: '#fef08a',
+      glow: '#e879f9',
+    },
+    weaponType: 'void_lance',
+    weaponName: 'Auto-Lock Void Lance + Dual Beams',
+    abilityMode: 'nitro_chronos',
+    isNitro: true,
+    abilityName: 'CHRONO',
+    abilityDesc: 'Hold to bend time (slows nearby enemies & bullets while boosting!)',
+    hasHealerDrone: true,
+    waveAoeInterval: 3.2,
+    passive: 'Auto-Lock Void Lance, Dual Beams, 3.2s Rift Wave, 2 Drones & Time-Slow Nitro',
+    shopOnly: true,
+    cost: 2500000,
+    milestoneText: 'Shop Mythic Vault (2.5M ✦)',
+    hp: 185,
+    speed: 280,
+    fireRate: 4.4,
+    damage: 44,
+    projSpeed: 760,
+    projCount: 2,
+    spread: 0.06,
+    pierce: 3,
+    splash: 24,
+    range: 530,
+    magnet: 165,
+    dashCd: 2.0,
+    critChance: 0.24,
+    armor: 0.22,
+    xpMult: 1.2,
+    startDrones: 2,
+    bars: { hp: 100, spd: 96, pwr: 100 },
   },
 ];
 
@@ -584,24 +741,28 @@ function drawMuzzleFlash(ctx, x, y, r, glowColor, intensity, time, idx) {
   ctx.stroke();
 }
 
-function drawThrusterPlume(ctx, x, y, len, halfW, glowColor, boostScale, time, seed) {
-  const flicker = 0.92 + 0.1 * Math.sin(time * 54 + seed * 3.1) + 0.06 * Math.cos(time * 83 + seed);
-  const lateralJitter = Math.sin(time * 67 + seed * 5.2) * halfW * 0.08 * boostScale;
+function drawThrusterPlume(ctx, x, y, len, halfW, glowColor, boostScale, time, seed, nitroActive = false) {
+  const freqMul = nitroActive ? 1.45 : 1.0;
+  const flicker =
+    0.92 +
+    0.1 * Math.sin(time * 54 * freqMul + seed * 3.1) +
+    0.06 * Math.cos(time * 83 * freqMul + seed);
+  const lateralJitter = Math.sin(time * 67 * freqMul + seed * 5.2) * halfW * 0.08 * boostScale;
   const l = len * boostScale * flicker;
-  const w = halfW * (boostScale > 1.1 ? 1.18 : 1.0);
+  const w = halfW * (nitroActive ? 1.32 : boostScale > 1.1 ? 1.18 : 1.0);
   const nozzleExitX = x - halfW * 0.38;
 
   // 1. Wide soft thermal glow halo (replaces blur cleanly)
-  ctx.fillStyle = rgba(glowColor, boostScale > 1.1 ? 0.24 : 0.15);
+  ctx.fillStyle = rgba(glowColor, nitroActive ? 0.32 : boostScale > 1.1 ? 0.24 : 0.15);
   ctx.beginPath();
-  ctx.moveTo(nozzleExitX + w * 0.2, y - w * 1.38);
-  ctx.lineTo(nozzleExitX - l * 1.35, y + lateralJitter);
-  ctx.lineTo(nozzleExitX + w * 0.2, y + w * 1.38);
+  ctx.moveTo(nozzleExitX + w * 0.2, y - w * (nitroActive ? 1.56 : 1.38));
+  ctx.lineTo(nozzleExitX - l * (nitroActive ? 1.44 : 1.35), y + lateralJitter);
+  ctx.lineTo(nozzleExitX + w * 0.2, y + w * (nitroActive ? 1.56 : 1.38));
   ctx.closePath();
   ctx.fill();
 
   // 2. Colored outer plasma plume
-  ctx.fillStyle = rgba(glowColor, 0.76);
+  ctx.fillStyle = rgba(glowColor, nitroActive ? 0.88 : 0.76);
   ctx.beginPath();
   ctx.moveTo(nozzleExitX + w * 0.1, y - w * 0.88);
   ctx.quadraticCurveTo(nozzleExitX - l * 0.45, y - w * 0.62, nozzleExitX - l, y + lateralJitter);
@@ -610,32 +771,32 @@ function drawThrusterPlume(ctx, x, y, len, halfW, glowColor, boostScale, time, s
   ctx.fill();
 
   // 3. Realistic amber-gold inner combustion plasma sheath
-  ctx.fillStyle = rgba('#fbbf24', boostScale > 1.1 ? 0.88 : 0.76);
+  ctx.fillStyle = rgba('#fbbf24', nitroActive ? 0.94 : boostScale > 1.1 ? 0.88 : 0.76);
   ctx.beginPath();
   ctx.moveTo(nozzleExitX + w * 0.06, y - w * 0.56);
-  ctx.quadraticCurveTo(nozzleExitX - l * 0.35, y - w * 0.34, nozzleExitX - l * 0.68, y + lateralJitter * 0.6);
+  ctx.quadraticCurveTo(nozzleExitX - l * 0.35, y - w * 0.34, nozzleExitX - l * (nitroActive ? 0.76 : 0.68), y + lateralJitter * 0.6);
   ctx.quadraticCurveTo(nozzleExitX - l * 0.35, y + w * 0.34, nozzleExitX + w * 0.06, y + w * 0.56);
   ctx.closePath();
   ctx.fill();
 
   // 4. White-amber blazing core flame
-  ctx.fillStyle = 'rgba(255, 251, 235, 0.96)';
+  ctx.fillStyle = nitroActive ? 'rgba(255, 255, 255, 0.98)' : 'rgba(255, 251, 235, 0.96)';
   ctx.beginPath();
-  ctx.moveTo(nozzleExitX + w * 0.04, y - w * 0.32);
-  ctx.lineTo(nozzleExitX - l * 0.42, y + lateralJitter * 0.3);
-  ctx.lineTo(nozzleExitX + w * 0.04, y + w * 0.32);
+  ctx.moveTo(nozzleExitX + w * 0.04, y - w * (nitroActive ? 0.38 : 0.32));
+  ctx.lineTo(nozzleExitX - l * (nitroActive ? 0.54 : 0.42), y + lateralJitter * 0.3);
+  ctx.lineTo(nozzleExitX + w * 0.04, y + w * (nitroActive ? 0.38 : 0.32));
   ctx.closePath();
   ctx.fill();
 
-  // 5. Mach shock diamonds (extra vivid on boost/afterburner)
-  const diamondCount = boostScale > 1.1 ? 2 : 1;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+  // 5. Mach shock diamonds (extra vivid on boost / blazing 3-ring chain on Nitro)
+  const diamondCount = nitroActive ? 3 : boostScale > 1.1 ? 2 : 1;
+  ctx.fillStyle = nitroActive ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.82)';
   for (let d = 0; d < diamondCount; d++) {
-    const dx = nozzleExitX - l * (0.28 + d * 0.24);
-    const drx = w * (0.28 - d * 0.07);
-    const dry = w * (0.18 - d * 0.04);
+    const dx = nozzleExitX - l * (0.24 + d * (nitroActive ? 0.21 : 0.24));
+    const drx = w * Math.max(0.12, 0.3 - d * 0.065);
+    const dry = w * Math.max(0.08, 0.2 - d * 0.042);
     ctx.beginPath();
-    ctx.ellipse(dx, y + lateralJitter * (0.3 + d * 0.25), drx, dry, 0, 0, Math.PI * 2);
+    ctx.ellipse(dx, y + lateralJitter * (0.3 + d * 0.22), drx, dry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -674,31 +835,42 @@ function drawThrusterPlume(ctx, x, y, len, halfW, glowColor, boostScale, time, s
   ctx.fill();
 
   // Glowing inner nozzle throat lip
-  ctx.fillStyle = boostScale > 1.1 ? '#fef08a' : rgba(glowColor, 0.82);
+  ctx.fillStyle = nitroActive ? '#ffffff' : boostScale > 1.1 ? '#fef08a' : rgba(glowColor, 0.82);
   ctx.fillRect(nozzleExitX - halfW * 0.06, y - halfW * 0.56, halfW * 0.14, halfW * 1.12);
 }
 
-function drawThrusters(ctx, shipId, wingStyle, colors, time, r, boostScale) {
+function drawThrusters(ctx, shipId, wingStyle, colors, time, r, boostScale, nitroActive = false) {
   const pulseA = 0.86 + 0.14 * Math.sin(time * 30) + 0.06 * Math.cos(time * 47);
   const pulseB = 0.86 + 0.14 * Math.cos(time * 27) + 0.06 * Math.sin(time * 41);
 
-  if (shipId === 'sky_fortress' || shipId === 'astral_mothership') {
+  if (shipId === 'chronos_sovereign') {
+    // Quad hyper-dimensional chrono thruster bank (twin inner mains + twin outboard verniers)
+    drawThrusterPlume(ctx, -r * 0.96, -r * 0.16, r * 0.84 * pulseA, r * 0.16, colors.glow, boostScale, time, 11, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.96, r * 0.16, r * 0.84 * pulseB, r * 0.16, colors.glow, boostScale, time, 12, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.82, -r * 0.42, r * 0.6 * pulseB, r * 0.125, colors.wings, boostScale, time, 13, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.82, r * 0.42, r * 0.6 * pulseA, r * 0.125, colors.wings, boostScale, time, 14, nitroActive);
+  } else if (shipId === 'solaris_apex') {
+    // Triple radiant solar-flare thruster bank
+    drawThrusterPlume(ctx, -r * 0.96, 0, r * 0.86 * pulseA, r * 0.195, colors.glow, boostScale, time, 15, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.86, -r * 0.3, r * 0.64 * pulseB, r * 0.14, colors.wings, boostScale, time, 16, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.86, r * 0.3, r * 0.64 * pulseA, r * 0.14, colors.wings, boostScale, time, 17, nitroActive);
+  } else if (shipId === 'sky_fortress' || shipId === 'astral_mothership') {
     // Triple heavy engine bank (center main + twin outboard nacelles)
-    drawThrusterPlume(ctx, -r * 0.94, 0, r * 0.74 * pulseA, r * 0.21, colors.glow, boostScale, time, 1);
-    drawThrusterPlume(ctx, -r * 0.84, -r * 0.36, r * 0.56 * pulseB, r * 0.155, colors.glow, boostScale, time, 2);
-    drawThrusterPlume(ctx, -r * 0.84, r * 0.36, r * 0.56 * pulseB, r * 0.155, colors.glow, boostScale, time, 3);
+    drawThrusterPlume(ctx, -r * 0.94, 0, r * 0.74 * pulseA, r * 0.21, colors.glow, boostScale, time, 1, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.84, -r * 0.36, r * 0.56 * pulseB, r * 0.155, colors.glow, boostScale, time, 2, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.84, r * 0.36, r * 0.56 * pulseB, r * 0.155, colors.glow, boostScale, time, 3, nitroActive);
   } else if (shipId === 'saucer_x9' && wingStyle === 'saucer') {
     // Twin vectoring ion engine bells behind the armored saucer ring
-    drawThrusterPlume(ctx, -r * 0.9, -r * 0.27, r * 0.54 * pulseA, r * 0.16, colors.glow, boostScale, time, 4);
-    drawThrusterPlume(ctx, -r * 0.9, r * 0.27, r * 0.54 * pulseB, r * 0.16, colors.glow, boostScale, time, 5);
+    drawThrusterPlume(ctx, -r * 0.9, -r * 0.27, r * 0.54 * pulseA, r * 0.16, colors.glow, boostScale, time, 4, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.9, r * 0.27, r * 0.54 * pulseB, r * 0.16, colors.glow, boostScale, time, 5, nitroActive);
   } else if (shipId === 'phantom_jet') {
     // Long high-velocity twin vectoring afterburners
-    drawThrusterPlume(ctx, -r * 0.92, -r * 0.21, r * 0.86 * pulseA, r * 0.155, colors.glow, boostScale, time, 6);
-    drawThrusterPlume(ctx, -r * 0.92, r * 0.21, r * 0.86 * pulseB, r * 0.155, colors.glow, boostScale, time, 7);
+    drawThrusterPlume(ctx, -r * 0.92, -r * 0.21, r * 0.86 * pulseA, r * 0.155, colors.glow, boostScale, time, 6, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.92, r * 0.21, r * 0.86 * pulseB, r * 0.155, colors.glow, boostScale, time, 7, nitroActive);
   } else {
     // Twin fighter jet afterburner housings
-    drawThrusterPlume(ctx, -r * 0.82, -r * 0.23, r * 0.7 * pulseA, r * 0.165, colors.glow, boostScale, time, 8);
-    drawThrusterPlume(ctx, -r * 0.82, r * 0.23, r * 0.7 * pulseB, r * 0.165, colors.glow, boostScale, time, 9);
+    drawThrusterPlume(ctx, -r * 0.82, -r * 0.23, r * 0.7 * pulseA, r * 0.165, colors.glow, boostScale, time, 8, nitroActive);
+    drawThrusterPlume(ctx, -r * 0.82, r * 0.23, r * 0.7 * pulseB, r * 0.165, colors.glow, boostScale, time, 9, nitroActive);
   }
 }
 
@@ -716,7 +888,7 @@ function drawNavStrobe(ctx, x, y, r, color, blinkOn) {
 }
 
 /* =========================================================
-   5. BEVELED METALLIC WINGS + MOUNTED GUN BARRELS (ALL 6)
+   5. BEVELED METALLIC WINGS + MOUNTED GUN BARRELS (ALL 9)
    Returns array of [gunTipX, gunTipY] for muzzle flashes.
    ========================================================= */
 function drawWings(ctx, wingStyle, colors, time, r) {
@@ -730,6 +902,420 @@ function drawWings(ctx, wingStyle, colors, time, r) {
   const strobeOn = Math.sin(time * 9.5) > 0.35;
   const altStrobe = Math.sin(time * 9.5 + Math.PI) > 0.35;
   const gunTips = [];
+
+  if (wingStyle === 'seraphim') {
+    // Exotic: Angelic layered neon energy feathers fanning from armored celestial shoulder pylons
+    const breathe = Math.sin(time * 4.2) * 0.035;
+    for (const s of [-1, 1]) {
+      const isPort = s < 0;
+      const featherMain = isPort ? wingLit : wingBase;
+      const featherInner = isPort ? wingBase : wingShadow;
+      const edgeSpec = isPort ? wingSpec : wingLit;
+
+      // 3 tiered layered energy pinion feathers (inner -> mid -> primary outer)
+      const tiers = [
+        { rx: -r * 0.22, ry: s * r * 0.28, cx: -r * 0.48, cy: s * r * 0.88, tx: -r * 1.12, ty: s * r * 0.82, w: r * 0.16, alpha: 0.72 },
+        { rx: r * 0.04, ry: s * r * 0.24, cx: -r * 0.16, cy: s * r * 1.18, tx: -r * 1.04, ty: s * r * 1.18, w: r * 0.19, alpha: 0.84 },
+        { rx: r * 0.34, ry: s * r * 0.2, cx: r * 0.18, cy: s * r * 1.42, tx: -r * 0.86, ty: s * r * 1.48, w: r * 0.21, alpha: 0.96 },
+      ];
+
+      for (let t = 0; t < tiers.length; t++) {
+        const f = tiers[t];
+        const flex = breathe * (t + 1) * r * s;
+        const tipX = f.tx;
+        const tipY = f.ty + flex;
+        const ctrlY = f.cy + flex * 0.65;
+
+        // Soft radiant outer neon aura around each feather (zero blur)
+        ctx.fillStyle = rgba(colors.glow, 0.18 + t * 0.04);
+        ctx.beginPath();
+        ctx.moveTo(f.rx + r * 0.06, f.ry);
+        ctx.quadraticCurveTo(f.cx + r * 0.14, ctrlY + s * f.w * 0.45, tipX - r * 0.08, tipY + s * f.w * 0.18);
+        ctx.quadraticCurveTo(f.cx - r * 0.28, ctrlY - s * f.w * 0.65, f.rx - r * 0.26, f.ry + s * r * 0.08);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dark titanium structural rib under-shadow
+        ctx.fillStyle = STEEL_SHADOW;
+        ctx.beginPath();
+        ctx.moveTo(f.rx + r * 0.03, f.ry);
+        ctx.quadraticCurveTo(f.cx + r * 0.07, ctrlY + s * f.w * 0.18, tipX, tipY);
+        ctx.quadraticCurveTo(f.cx - r * 0.22, ctrlY - s * f.w * 0.48, f.rx - r * 0.24, f.ry + s * r * 0.06);
+        ctx.closePath();
+        ctx.fill();
+
+        // Main painted metallic-neon feather blade
+        ctx.fillStyle = t === 2 ? featherMain : featherInner;
+        ctx.beginPath();
+        ctx.moveTo(f.rx, f.ry);
+        ctx.quadraticCurveTo(f.cx + r * 0.05, ctrlY + s * f.w * 0.12, tipX, tipY);
+        ctx.quadraticCurveTo(f.cx - r * 0.18, ctrlY - s * f.w * 0.36, f.rx - r * 0.2, f.ry + s * r * 0.05);
+        ctx.closePath();
+        ctx.fill();
+
+        // Glowing translucent plasma feather vane along trailing edge
+        ctx.fillStyle = rgba(colors.glow, 0.44 * f.alpha);
+        ctx.beginPath();
+        ctx.moveTo(f.rx - r * 0.08, f.ry + s * r * 0.03);
+        ctx.quadraticCurveTo(f.cx - r * 0.05, ctrlY - s * f.w * 0.06, tipX, tipY);
+        ctx.quadraticCurveTo(f.cx - r * 0.18, ctrlY - s * f.w * 0.34, f.rx - r * 0.2, f.ry + s * r * 0.05);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp leading-edge specular quill & incandescent white feather spine
+        ctx.strokeStyle = edgeSpec;
+        ctx.lineWidth = Math.max(0.9, r * (0.045 + t * 0.01));
+        ctx.beginPath();
+        ctx.moveTo(f.rx, f.ry);
+        ctx.quadraticCurveTo(f.cx + r * 0.05, ctrlY + s * f.w * 0.12, tipX, tipY);
+        ctx.stroke();
+
+        ctx.strokeStyle = rgba('#ffffff', 0.55 + t * 0.14);
+        ctx.lineWidth = Math.max(0.65, r * 0.032);
+        ctx.beginPath();
+        ctx.moveTo(f.rx - r * 0.04, f.ry + s * r * 0.02);
+        ctx.quadraticCurveTo(f.cx - r * 0.04, ctrlY - s * f.w * 0.05, tipX, tipY);
+        ctx.stroke();
+      }
+
+      // Armored angelic shoulder harness + emitter core anchoring the feathers to hull
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.44, s * r * 0.16);
+      ctx.lineTo(r * 0.22, s * r * 0.64);
+      ctx.lineTo(-r * 0.44, s * r * 0.56);
+      ctx.lineTo(-r * 0.58, s * r * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = isPort ? wingLit : wingBase;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.4, s * r * 0.18);
+      ctx.lineTo(r * 0.2, s * r * 0.6);
+      ctx.lineTo(-r * 0.4, s * r * 0.52);
+      ctx.lineTo(-r * 0.54, s * r * 0.24);
+      ctx.closePath();
+      ctx.fill();
+
+      // Recessed luminous feather-projector core inside shoulder spar
+      ctx.fillStyle = VENT_RECESS;
+      ctx.fillRect(-r * 0.2, s > 0 ? r * 0.3 : -r * 0.42, r * 0.34, r * 0.12);
+      ctx.fillStyle = rgba(colors.glow, 0.9);
+      ctx.fillRect(-r * 0.16, s > 0 ? r * 0.33 : -r * 0.39, r * 0.26, r * 0.06);
+
+      ctx.strokeStyle = edgeSpec;
+      ctx.lineWidth = Math.max(0.95, r * 0.055);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.4, s * r * 0.18);
+      ctx.lineTo(r * 0.2, s * r * 0.6);
+      ctx.stroke();
+
+      // Celestial forward gun emitter pod
+      gunTips.push(
+        drawGunBarrelPod(ctx, r * 0.02, s * r * 0.58, r * 0.66, r * 0.082, colors.glow, isPort)
+      );
+
+      // Luminous wingtip angelic diamond sparkle
+      const tipSparkX = -r * 0.86;
+      const tipSparkY = s * r * 1.48 + breathe * 3 * r * s;
+      drawNavStrobe(ctx, tipSparkX, tipSparkY, r, '#fef08a', isPort ? strobeOn : altStrobe);
+    }
+    return gunTips;
+  }
+
+  if (wingStyle === 'scythe') {
+    // Exotic: Swept twin obsidian-plasma razor reaper blades curving aggressively forward
+    const edgePulse = 0.78 + 0.22 * Math.sin(time * 7.5);
+    const obsidianLit = alloyTone('#1e293b', 0.24, 1.12);
+    const obsidianDark = alloyTone('#0f172a', 0.22, 0.65);
+
+    for (const s of [-1, 1]) {
+      const isPort = s < 0;
+      const bodyObsidian = isPort ? obsidianLit : obsidianDark;
+      const trimTone = isPort ? wingLit : wingBase;
+      const trimShadow = isPort ? wingBase : wingShadow;
+
+      // Secondary aft serrated reaper stabilizer fin
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.42, s * r * 0.2);
+      ctx.lineTo(-r * 1.08, s * r * 0.82);
+      ctx.lineTo(-r * 1.18, s * r * 0.56);
+      ctx.lineTo(-r * 0.78, s * r * 0.18);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = trimShadow;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, s * r * 0.22);
+      ctx.lineTo(-r * 1.04, s * r * 0.78);
+      ctx.lineTo(-r * 1.13, s * r * 0.56);
+      ctx.lineTo(-r * 0.76, s * r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Skeletal obsidian pivot pylon extending from hull to scythe elbow
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.22, s * r * 0.16);
+      ctx.lineTo(-r * 0.36, s * r * 0.78);
+      ctx.lineTo(-r * 0.74, s * r * 0.62);
+      ctx.lineTo(-r * 0.46, s * r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = bodyObsidian;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.18, s * r * 0.18);
+      ctx.lineTo(-r * 0.34, s * r * 0.74);
+      ctx.lineTo(-r * 0.68, s * r * 0.6);
+      ctx.lineTo(-r * 0.42, s * r * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      // Soft outer plasma heat bloom along the razor crescent arc (zero blur)
+      ctx.strokeStyle = rgba(colors.glow, 0.26 * edgePulse);
+      ctx.lineWidth = Math.max(2.6, r * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.74, s * r * 0.72);
+      ctx.quadraticCurveTo(-r * 0.18, s * r * 1.46, r * 0.88, s * r * 0.94);
+      ctx.stroke();
+
+      // Main curved obsidian reaper blade silhouette
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.78, s * r * 0.7);
+      ctx.quadraticCurveTo(-r * 0.2, s * r * 1.44, r * 0.92, s * r * 0.92);
+      ctx.quadraticCurveTo(r * 0.1, s * r * 1.06, -r * 0.32, s * r * 0.64);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner faceted obsidian body + painted bevel crest
+      ctx.fillStyle = bodyObsidian;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.72, s * r * 0.68);
+      ctx.quadraticCurveTo(-r * 0.18, s * r * 1.34, r * 0.84, s * r * 0.92);
+      ctx.quadraticCurveTo(r * 0.12, s * r * 1.02, -r * 0.32, s * r * 0.66);
+      ctx.closePath();
+      ctx.fill();
+
+      // Painted alloy bevel strip along blade mid-spine
+      ctx.fillStyle = trimTone;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.56, s * r * 0.74);
+      ctx.quadraticCurveTo(-r * 0.12, s * r * 1.18, r * 0.62, s * r * 0.94);
+      ctx.quadraticCurveTo(r * 0.04, s * r * 1.04, -r * 0.38, s * r * 0.72);
+      ctx.closePath();
+      ctx.fill();
+
+      // Recessed plasma conduit slit along concave curve
+      ctx.strokeStyle = rgba(colors.glow, 0.85 * edgePulse);
+      ctx.lineWidth = Math.max(1.0, r * 0.062);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.42, s * r * 0.72);
+      ctx.quadraticCurveTo(r * 0.04, s * r * 1.02, r * 0.54, s * r * 0.93);
+      ctx.stroke();
+
+      // Superheated razor outer plasma cutting edge + incandescent white filament
+      ctx.strokeStyle = rgba(colors.glow, 0.96);
+      ctx.lineWidth = Math.max(1.35, r * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.74, s * r * 0.72);
+      ctx.quadraticCurveTo(-r * 0.18, s * r * 1.42, r * 0.88, s * r * 0.94);
+      ctx.stroke();
+
+      ctx.strokeStyle = rgba('#ffffff', 0.9 * edgePulse);
+      ctx.lineWidth = Math.max(0.75, r * 0.042);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.66, s * r * 0.76);
+      ctx.quadraticCurveTo(-r * 0.16, s * r * 1.4, r * 0.88, s * r * 0.94);
+      ctx.stroke();
+
+      // Panel seam & recessed cooling vent on pivot mount
+      drawIntakeVent(ctx, -r * 0.42, s > 0 ? r * 0.32 : -r * 0.44, r * 0.24, r * 0.12, 3);
+
+      // Blade-shoulder twin plasma lance pod
+      gunTips.push(
+        drawGunBarrelPod(ctx, -r * 0.04, s * r * 0.64, r * 0.68, r * 0.082, colors.glow, isPort)
+      );
+
+      drawNavStrobe(ctx, -r * 0.74, s * r * 0.72, r, isPort ? '#fb7185' : '#34d399', isPort ? strobeOn : altStrobe);
+    }
+    return gunTips;
+  }
+
+  if (wingStyle === 'quantum_crown') {
+    // Exotic: Floating segmented holographic wing-arcs tethered by gravitic filaments
+    const shimmer = 0.75 + 0.25 * Math.sin(time * 6.4);
+    for (const s of [-1, 1]) {
+      const isPort = s < 0;
+      const hover = Math.sin(time * 3.8 + s * 1.1) * r * 0.045;
+      const mainTone = isPort ? wingLit : wingBase;
+      const darkTone = isPort ? wingBase : wingShadow;
+      const edgeSpec = isPort ? wingSpec : wingLit;
+
+      // 1. Compact gravitic pylon stub anchored to hull
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.24, s * r * 0.18);
+      ctx.lineTo(r * 0.02, s * r * 0.48);
+      ctx.lineTo(-r * 0.38, s * r * 0.44);
+      ctx.lineTo(-r * 0.46, s * r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = mainTone;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.2, s * r * 0.2);
+      ctx.lineTo(r * 0.0, s * r * 0.45);
+      ctx.lineTo(-r * 0.34, s * r * 0.41);
+      ctx.lineTo(-r * 0.42, s * r * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      // Gravitic projector node on stub
+      const px = -r * 0.12;
+      const py = s * r * 0.42;
+      ctx.fillStyle = rgba(colors.glow, 0.9);
+      ctx.beginPath();
+      ctx.arc(px, py, r * 0.075, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Holographic gravitic tether filaments connecting pylon to floating arcs
+      ctx.strokeStyle = rgba(colors.glow, 0.45 * shimmer);
+      ctx.lineWidth = Math.max(0.75, r * 0.042);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(r * 0.18, s * r * 0.76 + hover);
+      ctx.moveTo(px, py);
+      ctx.lineTo(-r * 0.36, s * r * 0.8 + hover);
+      ctx.moveTo(px, py);
+      ctx.lineTo(-r * 0.08, s * r * 1.18 + hover * 1.35);
+      ctx.stroke();
+
+      // 3. Inner floating holographic chevron wing-arc (detached from hull!)
+      const h1 = hover;
+      ctx.fillStyle = rgba(colors.glow, 0.24 * shimmer);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.44, s * r * 0.62 + h1);
+      ctx.lineTo(-r * 0.06, s * r * 0.96 + h1);
+      ctx.lineTo(-r * 0.66, s * r * 0.84 + h1);
+      ctx.lineTo(-r * 0.24, s * r * 0.56 + h1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.4, s * r * 0.64 + h1);
+      ctx.lineTo(-r * 0.06, s * r * 0.93 + h1);
+      ctx.lineTo(-r * 0.58, s * r * 0.82 + h1);
+      ctx.lineTo(-r * 0.24, s * r * 0.6 + h1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = mainTone;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.36, s * r * 0.65 + h1);
+      ctx.lineTo(-r * 0.06, s * r * 0.9 + h1);
+      ctx.lineTo(-r * 0.52, s * r * 0.81 + h1);
+      ctx.lineTo(-r * 0.22, s * r * 0.62 + h1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = edgeSpec;
+      ctx.lineWidth = Math.max(0.95, r * 0.055);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.36, s * r * 0.65 + h1);
+      ctx.lineTo(-r * 0.06, s * r * 0.9 + h1);
+      ctx.stroke();
+
+      // 4. Outer split floating quantum crown wing-arc (2 articulated segments with plasma gap)
+      const h2 = hover * 1.45;
+      // Forward outer crown segment
+      ctx.fillStyle = rgba(colors.glow, 0.22 * shimmer);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.66, s * r * 0.98 + h2);
+      ctx.lineTo(r * 0.02, s * r * 1.38 + h2);
+      ctx.lineTo(-r * 0.14, s * r * 1.2 + h2);
+      ctx.lineTo(r * 0.28, s * r * 0.96 + h2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.62, s * r * 1.0 + h2);
+      ctx.lineTo(r * 0.02, s * r * 1.35 + h2);
+      ctx.lineTo(-r * 0.12, s * r * 1.2 + h2);
+      ctx.lineTo(r * 0.28, s * r * 0.98 + h2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = mainTone;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.58, s * r * 1.01 + h2);
+      ctx.lineTo(r * 0.03, s * r * 1.32 + h2);
+      ctx.lineTo(-r * 0.09, s * r * 1.2 + h2);
+      ctx.lineTo(r * 0.26, s * r * 1.0 + h2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Aft outer crown segment
+      ctx.fillStyle = STEEL_SHADOW;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.24, s * r * 1.26 + h2);
+      ctx.lineTo(-r * 0.88, s * r * 1.18 + h2);
+      ctx.lineTo(-r * 0.72, s * r * 0.98 + h2);
+      ctx.lineTo(-r * 0.22, s * r * 1.1 + h2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = darkTone;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.26, s * r * 1.24 + h2);
+      ctx.lineTo(-r * 0.84, s * r * 1.16 + h2);
+      ctx.lineTo(-r * 0.7, s * r * 1.0 + h2);
+      ctx.lineTo(-r * 0.24, s * r * 1.11 + h2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Continuous glowing holographic energy arc bridging both detached segments
+      ctx.strokeStyle = rgba(colors.glow, 0.92 * shimmer);
+      ctx.lineWidth = Math.max(1.15, r * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.62, s * r * 1.0 + h2);
+      ctx.quadraticCurveTo(-r * 0.14, s * r * 1.38 + h2, -r * 0.86, s * r * 1.16 + h2);
+      ctx.stroke();
+
+      ctx.strokeStyle = rgba('#ffffff', 0.82 * shimmer);
+      ctx.lineWidth = Math.max(0.6, r * 0.034);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.52, s * r * 1.04 + h2);
+      ctx.quadraticCurveTo(-r * 0.14, s * r * 1.34 + h2, -r * 0.74, s * r * 1.16 + h2);
+      ctx.stroke();
+
+      // Floating quantum prism crystal hovering at the crown crest gap
+      const qx = -r * 0.14;
+      const qy = s * r * 1.44 + h2;
+      ctx.fillStyle = rgba(colors.glow, 0.36);
+      ctx.beginPath();
+      ctx.arc(qx, qy, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(qx + r * 0.11, qy);
+      ctx.lineTo(qx, qy - r * 0.09);
+      ctx.lineTo(qx - r * 0.11, qy);
+      ctx.lineTo(qx, qy + r * 0.09);
+      ctx.closePath();
+      ctx.fill();
+
+      // Floating forward quantum emitter pod
+      gunTips.push(
+        drawGunBarrelPod(ctx, r * 0.16, s * r * 0.76 + h1, r * 0.62, r * 0.078, colors.glow, isPort)
+      );
+    }
+    return gunTips;
+  }
 
   if (wingStyle === 'saucer') {
     // Armored rotating UFO saucer ring with 2-tone beveled segments, recessed emitter vents & twin prow gun pods
@@ -1372,8 +1958,8 @@ function drawWings(ctx, wingStyle, colors, time, r) {
 }
 
 /* =========================================================
-   6. 2-TONE BEVELED METALLIC FUSELAGES (ALL 6 SHIPS)
-   Returns optional extra nose gun tip coords (e.g. Sky Fortress).
+   6. 2-TONE BEVELED METALLIC FUSELAGES (ALL 8 SHIPS)
+   Returns optional extra nose gun tip coords (e.g. Sky Fortress, Mythics).
    ========================================================= */
 function drawFuselage(ctx, shipId, colors, time, r) {
   const hullBase = alloyTone(colors.hull, 0.15, 1.0);
@@ -1383,6 +1969,314 @@ function drawFuselage(ctx, shipId, colors, time, r) {
   const hullSpec = alloyTone(colors.hull, 0.24, 1.5);
   const seamDark = 'rgba(6, 10, 22, 0.72)';
   const extraGunTips = [];
+
+  if (shipId === 'solaris_apex') {
+    // Mythic Solar Striker — twin golden solar spear-prongs framing a radiant prism lens & sun-core reactor
+    const corePulse = 0.74 + 0.26 * Math.sin(time * 7.2);
+
+    // Twin forward prismatic laser prong muzzle tips
+    extraGunTips.push([r * 1.48, -r * 0.14], [r * 1.48, r * 0.14]);
+
+    // Dark titanium under-chassis silhouette
+    ctx.fillStyle = STEEL_SHADOW;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.52, -r * 0.16);
+    ctx.lineTo(r * 1.04, -r * 0.05);
+    ctx.lineTo(r * 1.04, r * 0.05);
+    ctx.lineTo(r * 1.52, r * 0.16);
+    ctx.lineTo(r * 0.64, r * 0.42);
+    ctx.lineTo(-r * 0.46, r * 0.46);
+    ctx.lineTo(-r * 1.02, r * 0.34);
+    ctx.lineTo(-r * 0.88, 0);
+    ctx.lineTo(-r * 1.02, -r * 0.34);
+    ctx.lineTo(-r * 0.46, -r * 0.46);
+    ctx.lineTo(r * 0.64, -r * 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit upper-port golden solar armor plate (-Y)
+    ctx.fillStyle = hullLit;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.48, -r * 0.14);
+    ctx.lineTo(r * 1.02, -r * 0.04);
+    ctx.lineTo(r * 1.02, 0);
+    ctx.lineTo(-r * 0.86, 0);
+    ctx.lineTo(-r * 0.98, -r * 0.31);
+    ctx.lineTo(-r * 0.44, -r * 0.42);
+    ctx.lineTo(r * 0.62, -r * 0.38);
+    ctx.closePath();
+    ctx.fill();
+
+    // Shadowed lower-starboard solar armor plate (+Y)
+    ctx.fillStyle = hullShadow;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.02, 0);
+    ctx.lineTo(r * 1.02, r * 0.04);
+    ctx.lineTo(r * 1.48, r * 0.14);
+    ctx.lineTo(r * 0.62, r * 0.38);
+    ctx.lineTo(-r * 0.44, r * 0.42);
+    ctx.lineTo(-r * 0.98, r * 0.31);
+    ctx.lineTo(-r * 0.86, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Raised sculpted dorsal solar crest plate
+    ctx.fillStyle = hullBase;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.84, 0);
+    ctx.lineTo(r * 0.36, -r * 0.25);
+    ctx.lineTo(-r * 0.66, -r * 0.27);
+    ctx.lineTo(-r * 0.82, 0);
+    ctx.lineTo(-r * 0.66, r * 0.27);
+    ctx.lineTo(r * 0.36, r * 0.25);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = hullLit;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.84, 0);
+    ctx.lineTo(r * 0.36, -r * 0.25);
+    ctx.lineTo(-r * 0.66, -r * 0.27);
+    ctx.lineTo(-r * 0.82, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Central radiant solar prism crystal held between the twin spear-prongs
+    ctx.fillStyle = rgba(colors.glow, 0.35 * corePulse);
+    ctx.beginPath();
+    ctx.arc(r * 1.18, 0, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(r * 1.34, 0);
+    ctx.lineTo(r * 1.18, -r * 0.08);
+    ctx.lineTo(r * 1.04, 0);
+    ctx.lineTo(r * 1.18, r * 0.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(r * 1.18, 0, r * 0.045, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pulsing aft miniature sun-core reactor with crisp 4-point solar flare
+    ctx.fillStyle = VENT_RECESS;
+    ctx.beginPath();
+    ctx.arc(-r * 0.38, 0, r * 0.19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = hullSpec;
+    ctx.lineWidth = Math.max(0.85, r * 0.048);
+    ctx.stroke();
+
+    ctx.fillStyle = rgba(colors.glow, 0.9 * corePulse);
+    ctx.beginPath();
+    ctx.arc(-r * 0.38, 0, r * 0.135, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.38 + r * 0.14, 0);
+    ctx.lineTo(-r * 0.38 + r * 0.035, -r * 0.035);
+    ctx.lineTo(-r * 0.38, -r * 0.14);
+    ctx.lineTo(-r * 0.38 - r * 0.035, -r * 0.035);
+    ctx.lineTo(-r * 0.38 - r * 0.14, 0);
+    ctx.lineTo(-r * 0.38 - r * 0.035, r * 0.035);
+    ctx.lineTo(-r * 0.38, r * 0.14);
+    ctx.lineTo(-r * 0.38 + r * 0.035, r * 0.035);
+    ctx.closePath();
+    ctx.fill();
+
+    // Prong-edge luminous laser emitter rails
+    ctx.fillStyle = rgba('#fef08a', 0.92);
+    ctx.fillRect(r * 1.06, -r * 0.145, r * 0.32, r * 0.045);
+    ctx.fillRect(r * 1.06, r * 0.1, r * 0.32, r * 0.045);
+
+    // Side recessed cooling grilles
+    drawIntakeVent(ctx, -r * 0.24, -r * 0.37, r * 0.36, r * 0.1, 4);
+    drawIntakeVent(ctx, -r * 0.24, r * 0.27, r * 0.36, r * 0.1, 4);
+
+    // Armored seam bulkheads & razor upper-port specular rim
+    ctx.strokeStyle = seamDark;
+    ctx.lineWidth = Math.max(0.8, r * 0.046);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.62, -r * 0.36);
+    ctx.lineTo(r * 0.62, r * 0.36);
+    ctx.moveTo(-r * 0.08, -r * 0.26);
+    ctx.lineTo(-r * 0.08, r * 0.26);
+    ctx.stroke();
+
+    ctx.strokeStyle = hullSpec;
+    ctx.lineWidth = Math.max(1.15, r * 0.066);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.98, -r * 0.31);
+    ctx.lineTo(-r * 0.44, -r * 0.42);
+    ctx.lineTo(r * 0.62, -r * 0.38);
+    ctx.lineTo(r * 1.48, -r * 0.14);
+    ctx.stroke();
+
+    drawRivetDots(
+      ctx,
+      [
+        [-r * 0.62, -r * 0.16],
+        [-r * 0.62, r * 0.16],
+        [r * 0.48, -r * 0.28],
+        [r * 0.48, r * 0.28],
+      ],
+      Math.max(0.55, r * 0.032)
+    );
+    return extraGunTips;
+  }
+
+  if (shipId === 'chronos_sovereign') {
+    // Mythic Relic Super-Fighter — elongated split-rail void-lance prow, cathedral shoulders & spinning astrolabe core
+    const chronoPulse = 0.72 + 0.28 * Math.sin(time * 6.8);
+    const goldTrim = colors.cockpit || '#fef08a';
+
+    // Twin forward void-lance prong muzzle tips
+    extraGunTips.push([r * 1.56, -r * 0.12], [r * 1.56, r * 0.12]);
+
+    // Dark obsidian-titanium under-chassis
+    ctx.fillStyle = STEEL_SHADOW;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.6, -r * 0.14);
+    ctx.lineTo(r * 0.94, -r * 0.06);
+    ctx.lineTo(r * 0.94, r * 0.06);
+    ctx.lineTo(r * 1.6, r * 0.14);
+    ctx.lineTo(r * 0.84, r * 0.34);
+    ctx.lineTo(r * 0.36, r * 0.48);
+    ctx.lineTo(-r * 0.56, r * 0.52);
+    ctx.lineTo(-r * 1.08, r * 0.42);
+    ctx.lineTo(-r * 0.92, r * 0.14);
+    ctx.lineTo(-r * 1.04, 0);
+    ctx.lineTo(-r * 0.92, -r * 0.14);
+    ctx.lineTo(-r * 1.08, -r * 0.42);
+    ctx.lineTo(-r * 0.56, -r * 0.52);
+    ctx.lineTo(r * 0.36, -r * 0.48);
+    ctx.lineTo(r * 0.84, -r * 0.34);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit upper-port imperial bevel hull (-Y)
+    ctx.fillStyle = hullLit;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.56, -r * 0.12);
+    ctx.lineTo(r * 0.92, -r * 0.05);
+    ctx.lineTo(r * 0.92, 0);
+    ctx.lineTo(-r * 1.0, 0);
+    ctx.lineTo(-r * 0.9, -r * 0.13);
+    ctx.lineTo(-r * 1.04, -r * 0.39);
+    ctx.lineTo(-r * 0.54, -r * 0.48);
+    ctx.lineTo(r * 0.34, -r * 0.44);
+    ctx.lineTo(r * 0.82, -r * 0.31);
+    ctx.closePath();
+    ctx.fill();
+
+    // Shadowed lower-starboard hull (+Y)
+    ctx.fillStyle = hullShadow;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.92, 0);
+    ctx.lineTo(r * 0.92, r * 0.05);
+    ctx.lineTo(r * 1.56, r * 0.12);
+    ctx.lineTo(r * 0.82, r * 0.31);
+    ctx.lineTo(r * 0.34, r * 0.44);
+    ctx.lineTo(-r * 0.54, r * 0.48);
+    ctx.lineTo(-r * 1.04, r * 0.39);
+    ctx.lineTo(-r * 0.9, r * 0.13);
+    ctx.lineTo(-r * 1.0, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Raised sovereign dorsal citadel carapace
+    ctx.fillStyle = hullBase;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.78, 0);
+    ctx.lineTo(r * 0.24, -r * 0.31);
+    ctx.lineTo(-r * 0.68, -r * 0.34);
+    ctx.lineTo(-r * 0.86, 0);
+    ctx.lineTo(-r * 0.68, r * 0.34);
+    ctx.lineTo(r * 0.24, r * 0.31);
+    ctx.closePath();
+    ctx.fill();
+
+    // Open temporal resonance gap down the split void-lance nose with oscillating energy rungs
+    ctx.fillStyle = rgba(colors.glow, 0.26 * chronoPulse);
+    ctx.fillRect(r * 0.92, -r * 0.06, r * 0.58, r * 0.12);
+    ctx.strokeStyle = rgba(colors.glow, 0.92);
+    ctx.lineWidth = Math.max(0.85, r * 0.048);
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const rx = r * (1.02 + i * 0.16) + Math.sin(time * 9 + i) * r * 0.025;
+      ctx.moveTo(rx, -r * 0.075);
+      ctx.lineTo(rx, r * 0.075);
+    }
+    ctx.stroke();
+
+    // Recessed rotating Chronos Astrolabe Reactor Core on aft dorsal deck
+    const ax = -r * 0.38;
+    ctx.fillStyle = VENT_RECESS;
+    ctx.beginPath();
+    ctx.arc(ax, 0, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer clockwise astrolabe ring
+    const rot1 = time * 1.9;
+    ctx.strokeStyle = rgba(goldTrim, 0.85);
+    ctx.lineWidth = Math.max(0.9, r * 0.05);
+    ctx.beginPath();
+    ctx.arc(ax, 0, r * 0.22, rot1, rot1 + Math.PI * 1.45);
+    ctx.stroke();
+
+    // Inner counter-clockwise temporal dial with 4 cardinal ticks
+    const rot2 = -time * 2.8;
+    ctx.strokeStyle = rgba(colors.wings, 0.9);
+    ctx.lineWidth = Math.max(0.75, r * 0.042);
+    ctx.beginPath();
+    ctx.arc(ax, 0, r * 0.15, 0, Math.PI * 2);
+    for (let k = 0; k < 4; k++) {
+      const ka = rot2 + (k * Math.PI) / 2;
+      ctx.moveTo(ax + Math.cos(ka) * r * 0.12, Math.sin(ka) * r * 0.12);
+      ctx.lineTo(ax + Math.cos(ka) * r * 0.23, Math.sin(ka) * r * 0.23);
+    }
+    ctx.stroke();
+
+    // Singularity heart
+    ctx.fillStyle = rgba(colors.glow, 0.95 * chronoPulse);
+    ctx.beginPath();
+    ctx.arc(ax, 0, r * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(ax, 0, r * 0.045, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Recessed armored side vents
+    drawIntakeVent(ctx, -r * 0.2, -r * 0.43, r * 0.34, r * 0.1, 4);
+    drawIntakeVent(ctx, -r * 0.2, r * 0.33, r * 0.34, r * 0.1, 4);
+
+    // Imperial inlaid golden filigree trim lines + specular port bevel
+    ctx.strokeStyle = rgba(goldTrim, 0.78);
+    ctx.lineWidth = Math.max(0.85, r * 0.046);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.82, -r * 0.24);
+    ctx.lineTo(r * 0.28, -r * 0.34);
+    ctx.lineTo(-r * 0.64, -r * 0.36);
+    ctx.moveTo(r * 0.82, r * 0.24);
+    ctx.lineTo(r * 0.28, r * 0.34);
+    ctx.lineTo(-r * 0.64, r * 0.36);
+    ctx.stroke();
+
+    ctx.strokeStyle = hullSpec;
+    ctx.lineWidth = Math.max(1.15, r * 0.066);
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.04, -r * 0.39);
+    ctx.lineTo(-r * 0.54, -r * 0.48);
+    ctx.lineTo(r * 0.34, -r * 0.44);
+    ctx.lineTo(r * 0.82, -r * 0.31);
+    ctx.lineTo(r * 1.56, -r * 0.12);
+    ctx.stroke();
+
+    return extraGunTips;
+  }
 
   if (shipId === 'saucer_x9') {
     // Compact armored UFO core chassis with 2-tone metallic dome deck & recessed vents
@@ -2013,6 +2907,146 @@ function drawCockpit(ctx, shipId, colors, time, r) {
   const glassDeep = shadeHex(glass, 0.32);
   const glassMid = shadeHex(glass, 0.64);
 
+  if (shipId === 'solaris_apex') {
+    // Solar Striker sculpted golden-framed teardrop prism canopy with radiant crown crest
+    ctx.fillStyle = STEEL_SHADOW;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.86, 0);
+    ctx.lineTo(r * 0.32, -r * 0.23);
+    ctx.lineTo(-r * 0.1, -r * 0.16);
+    ctx.lineTo(-r * 0.18, 0);
+    ctx.lineTo(-r * 0.1, r * 0.16);
+    ctx.lineTo(r * 0.32, r * 0.23);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit golden metallic bezel collar
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = Math.max(0.85, r * 0.048);
+    ctx.stroke();
+
+    // Deep amber-tinted base canopy glass
+    ctx.fillStyle = glassDeep;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.77, 0);
+    ctx.lineTo(r * 0.32, -r * 0.17);
+    ctx.lineTo(-r * 0.08, 0);
+    ctx.lineTo(r * 0.32, r * 0.17);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid radiant prism facet
+    ctx.fillStyle = glassMid;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.74, 0);
+    ctx.lineTo(r * 0.32, -r * 0.15);
+    ctx.lineTo(-r * 0.02, 0);
+    ctx.lineTo(r * 0.32, r * 0.09);
+    ctx.closePath();
+    ctx.fill();
+
+    // Upper-port sunlit facet
+    ctx.fillStyle = glass;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.72, 0);
+    ctx.lineTo(r * 0.32, -r * 0.14);
+    ctx.lineTo(r * 0.02, 0);
+    ctx.lineTo(r * 0.32, r * 0.02);
+    ctx.closePath();
+    ctx.fill();
+
+    // Twin armored gold-trimmed canopy ribs
+    ctx.strokeStyle = STEEL_DARK;
+    ctx.lineWidth = Math.max(0.95, r * 0.052);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.44, -r * 0.145);
+    ctx.lineTo(r * 0.38, r * 0.145);
+    ctx.moveTo(r * 0.18, -r * 0.12);
+    ctx.lineTo(r * 0.14, r * 0.12);
+    ctx.stroke();
+
+    // Brilliant curved specular gleam
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = Math.max(1.0, r * 0.058);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.62, -r * 0.035);
+    ctx.quadraticCurveTo(r * 0.4, -r * 0.1, r * 0.18, -r * 0.075);
+    ctx.stroke();
+    return;
+  }
+
+  if (shipId === 'chronos_sovereign') {
+    // Relic Super-Fighter angular sovereign diamond bridge canopy with imperial gold mullions
+    ctx.fillStyle = STEEL_SHADOW;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.88, 0);
+    ctx.lineTo(r * 0.42, -r * 0.24);
+    ctx.lineTo(r * 0.02, -r * 0.21);
+    ctx.lineTo(-r * 0.14, 0);
+    ctx.lineTo(r * 0.02, r * 0.21);
+    ctx.lineTo(r * 0.42, r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = rgba(colors.glow, 0.85);
+    ctx.lineWidth = Math.max(0.85, r * 0.048);
+    ctx.stroke();
+
+    // Deep tinted crystalline visor
+    ctx.fillStyle = glassDeep;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.78, 0);
+    ctx.lineTo(r * 0.4, -r * 0.18);
+    ctx.lineTo(r * 0.05, -r * 0.15);
+    ctx.lineTo(-r * 0.06, 0);
+    ctx.lineTo(r * 0.05, r * 0.15);
+    ctx.lineTo(r * 0.4, r * 0.18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid-tone crown glass facet
+    ctx.fillStyle = glassMid;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.74, 0);
+    ctx.lineTo(r * 0.39, -r * 0.16);
+    ctx.lineTo(r * 0.07, -r * 0.12);
+    ctx.lineTo(-r * 0.02, 0);
+    ctx.lineTo(r * 0.35, r * 0.08);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit upper-port jewel facet
+    ctx.fillStyle = glass;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.72, 0);
+    ctx.lineTo(r * 0.38, -r * 0.145);
+    ctx.lineTo(r * 0.08, -r * 0.1);
+    ctx.lineTo(r * 0.02, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sovereign golden-steel diamond mullion frame
+    ctx.strokeStyle = STEEL_DARK;
+    ctx.lineWidth = Math.max(1.0, r * 0.054);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.4, -r * 0.18);
+    ctx.lineTo(r * 0.32, 0);
+    ctx.lineTo(r * 0.4, r * 0.18);
+    ctx.moveTo(r * 0.32, 0);
+    ctx.lineTo(-r * 0.06, 0);
+    ctx.stroke();
+
+    // Crisp specular edge highlight
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = Math.max(1.0, r * 0.058);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.64, -r * 0.04);
+    ctx.lineTo(r * 0.38, -r * 0.12);
+    ctx.lineTo(r * 0.15, -r * 0.085);
+    ctx.stroke();
+    return;
+  }
+
   if (shipId === 'saucer_x9' || shipId === 'astral_mothership') {
     // Armored UFO / Dreadnought Energy Dome with geodesic metallic frame struts & curved glass reflection
     const cx = shipId === 'astral_mothership' ? r * 0.18 : 0;
@@ -2237,7 +3271,7 @@ function drawCockpit(ctx, shipId, colors, time, r) {
 }
 
 /* =========================================================
-   8. BATTLE DAMAGE (SCORCH CRACKS & AMBER WARNING STROBE)
+   8. BATTLE DAMAGE, NITRO SLIPSTREAM, SOVEREIGN AURA & SHIELD
    ========================================================= */
 function drawBattleDamage(ctx, r, time, hpRatio) {
   const severity = Math.min(1, Math.max(0, (0.38 - hpRatio) / 0.38));
@@ -2312,6 +3346,125 @@ function drawBattleDamage(ctx, r, time, hpRatio) {
   }
 }
 
+function drawNitroSlipstream(ctx, colors, time, r) {
+  const pulse = 0.78 + 0.22 * Math.sin(time * 28);
+  const phase = (time * 9) % 1;
+
+  // 1. Forward supersonic Mach bow shockwave cone wrapping the nose
+  ctx.strokeStyle = rgba(colors.glow, 0.34 * pulse);
+  ctx.lineWidth = Math.max(2.2, r * 0.18);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.25, -r * 1.44);
+  ctx.quadraticCurveTo(r * 1.42, -r * 0.88, r * 1.66, 0);
+  ctx.quadraticCurveTo(r * 1.42, r * 0.88, -r * 0.25, r * 1.44);
+  ctx.stroke();
+
+  ctx.strokeStyle = rgba('#ffffff', 0.76 * pulse);
+  ctx.lineWidth = Math.max(1.0, r * 0.055);
+  ctx.beginPath();
+  ctx.moveTo(r * 0.06, -r * 1.28);
+  ctx.quadraticCurveTo(r * 1.38, -r * 0.74, r * 1.62, 0);
+  ctx.quadraticCurveTo(r * 1.38, r * 0.74, r * 0.06, r * 1.28);
+  ctx.stroke();
+
+  // 2. Wing-edge high-velocity sonic slipstream arcs & trailing plasma contrails
+  for (const s of [-1, 1]) {
+    const streakOffset = phase * r * 0.45;
+    ctx.strokeStyle = rgba(colors.glow, 0.64 * pulse);
+    ctx.lineWidth = Math.max(1.1, r * 0.068);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.34 - streakOffset * 0.4, s * r * 1.02);
+    ctx.quadraticCurveTo(-r * 0.46, s * r * 1.22, -r * 1.72 - streakOffset, s * r * 1.12);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgba('#fef08a', 0.84 * pulse);
+    ctx.lineWidth = Math.max(0.75, r * 0.04);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.08, s * r * 1.16);
+    ctx.lineTo(-r * 1.48 - streakOffset * 0.7, s * r * 1.2);
+    ctx.stroke();
+
+    // Inner fuselage slipstream speed line
+    ctx.strokeStyle = rgba('#ffffff', 0.52 * pulse);
+    ctx.lineWidth = Math.max(0.65, r * 0.032);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.88 - streakOffset * 0.6, s * r * 0.56);
+    ctx.lineTo(-r * 0.84 - streakOffset, s * r * 0.68);
+    ctx.stroke();
+  }
+}
+
+function drawSovereignAura(ctx, time, r) {
+  const outerR = r * 1.72;
+  const innerR = r * 1.42;
+  const rotA = time * 0.92;
+  const rotB = -time * 1.35;
+  const pulse = 0.8 + 0.2 * Math.sin(time * 4.8);
+
+  // 1. Soft radiant golden halo ring (zero blur)
+  ctx.strokeStyle = rgba('#f59e0b', 0.16 * pulse);
+  ctx.lineWidth = r * 0.34;
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR * 0.96, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = rgba('#fbbf24', 0.06 * pulse);
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Rotating dual-interlaced golden royal squares (8-point geometric crown star)
+  for (let sq = 0; sq < 2; sq++) {
+    const baseA = rotA + (sq * Math.PI) / 4;
+    ctx.strokeStyle = sq === 0 ? rgba('#fde047', 0.74 * pulse) : rgba('#f59e0b', 0.56 * pulse);
+    ctx.lineWidth = Math.max(1.05, r * 0.058);
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = baseA + (i * Math.PI) / 2;
+      const vx = Math.cos(a) * outerR;
+      const vy = Math.sin(a) * outerR;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // 3. Counter-rotating segmented imperial crown arcs
+  ctx.strokeStyle = rgba('#fef08a', 0.82 * pulse);
+  ctx.lineWidth = Math.max(1.15, r * 0.064);
+  for (let i = 0; i < 4; i++) {
+    const a0 = rotB + (i * Math.PI) / 2 + 0.18;
+    const a1 = a0 + Math.PI / 2 - 0.36;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, a0, a1);
+    ctx.stroke();
+  }
+
+  // 4. Eight gleaming sovereign crown diamond nodes around the perimeter
+  for (let i = 0; i < 8; i++) {
+    const a = rotA + (i * Math.PI) / 4;
+    const nx = Math.cos(a) * outerR;
+    const ny = Math.sin(a) * outerR;
+    const isMajor = i % 2 === 0;
+    const dSize = r * (isMajor ? 0.135 : 0.09);
+
+    ctx.fillStyle = rgba('#fbbf24', 0.42 * pulse);
+    ctx.beginPath();
+    ctx.arc(nx, ny, dSize * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = isMajor ? '#ffffff' : '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(nx + Math.cos(a) * dSize, ny + Math.sin(a) * dSize);
+    ctx.lineTo(nx + Math.cos(a + Math.PI / 2) * dSize * 0.65, ny + Math.sin(a + Math.PI / 2) * dSize * 0.65);
+    ctx.lineTo(nx - Math.cos(a) * dSize, ny - Math.sin(a) * dSize);
+    ctx.lineTo(nx - Math.cos(a + Math.PI / 2) * dSize * 0.65, ny - Math.sin(a + Math.PI / 2) * dSize * 0.65);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 function drawShieldRing(ctx, colors, time, r) {
   const shieldR = r * 1.48;
   const rot = time * 0.75;
@@ -2379,7 +3532,8 @@ export function drawShipDetailed(ctx, shipId, custom, time = 0, radius = 16, opt
   };
 
   const r = radius;
-  const boostScale = opts.boost || opts.dashing ? 1.52 : 1.0;
+  const nitroActive = Boolean(opts.nitroActive);
+  const boostScale = nitroActive ? 2.08 : opts.boost || opts.dashing ? 1.52 : 1.0;
   const muzzleIntensity =
     typeof opts.muzzleFlash === 'number'
       ? Math.max(0, Math.min(1, opts.muzzleFlash))
@@ -2391,20 +3545,25 @@ export function drawShipDetailed(ctx, shipId, custom, time = 0, radius = 16, opt
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
+  // 0. Optional Galactic Sovereign Golden Geometric Crown Aura
+  if (opts.sovereignAura) {
+    drawSovereignAura(ctx, time, r);
+  }
+
   // 1. Subtle layered under-glow aura (restrained so metallic armor reads crisply)
   const auraPulse = 0.86 + 0.14 * Math.sin(time * 5);
-  ctx.fillStyle = rgba(colors.glow, 0.09 * auraPulse);
+  ctx.fillStyle = rgba(colors.glow, (nitroActive ? 0.15 : 0.09) * auraPulse);
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.34, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * (nitroActive ? 1.48 : 1.34), 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = rgba(colors.glow, 0.06 * auraPulse);
+  ctx.fillStyle = rgba(colors.glow, (nitroActive ? 0.11 : 0.06) * auraPulse);
   ctx.beginPath();
   ctx.arc(-r * 0.2, 0, r * 0.96, 0, Math.PI * 2);
   ctx.fill();
 
   // 2. Mechanical engine housings, nozzle bells & realistic plasma exhaust
-  drawThrusters(ctx, ship.id, wingStyle, colors, time, r, boostScale);
+  drawThrusters(ctx, ship.id, wingStyle, colors, time, r, boostScale, nitroActive);
 
   // 3. 2-Tone beveled metallic wings + mounted gun barrel pods
   const gunTips = drawWings(ctx, wingStyle, colors, time, r);
@@ -2414,6 +3573,11 @@ export function drawShipDetailed(ctx, shipId, custom, time = 0, radius = 16, opt
 
   // 5. Shaded armored canopy glass with curved specular highlight & divider struts
   drawCockpit(ctx, ship.id, colors, time, r);
+
+  // 5b. Blazing supersonic wing-edge slipstream & Mach bow cone during Hold-to-Nitro
+  if (nitroActive) {
+    drawNitroSlipstream(ctx, colors, time, r);
+  }
 
   // 6. Crisp muzzle flash bursts directly at every mounted gun barrel tip
   if (muzzleIntensity > 0) {

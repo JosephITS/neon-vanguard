@@ -1,4 +1,4 @@
-// Neon Vanguard v3 — UI Controller, AI Perk Cards, Open-World Sector HUD, Auto-Pick & Self-Destruct
+// Neon Vanguard v4 — UI Controller, Mega Shop, Compact 1-Row Perk Strip, Hold-to-Nitro Ring & Wild RNG Drafts
 
 import {
   SHIPS,
@@ -8,21 +8,39 @@ import {
   getShipCustomization,
   drawShipDetailed
 } from './ships.js';
+import {
+  SHOP_UPGRADES,
+  SHOP_RELICS,
+  SHOP_COSMETICS,
+  SHOP_MYTHIC_SHIPS,
+  MAX_EQUIPPED_RELICS,
+  normalizeShopSave,
+  getUpgradeCost,
+  isWingUnlocked,
+  getUnlockedExoticPresets,
+  computeShopBonuses,
+  formatCredits,
+  getTrailConfig
+} from './shop.js';
 import { PERKS, getPerkById } from './perks.js';
 import { SFX } from './audio.js';
 import { createGameEngine } from './engine.js';
 
 const SAVE_KEY = 'neon_vanguard_save_v1';
 const VALID_QUALITIES = new Set(['auto', 'high', 'performance']);
+const VALID_SHOP_CATS = new Set(['upgrades', 'relics', 'cosmetics', 'mythics']);
+const VALID_DRAFT_THEMES = ['standard', 'ai', 'ai_jackpot', 'epic', 'cursed', 'chaos'];
+const RING_CIRC = 2 * Math.PI * 36; // Matches r="36" on #dashRingFill
+
 const PERK_BY_ID = new Map(PERKS.map((p) => [p.id, p]));
 const SHIP_BY_ID = new Map(SHIPS.map((s) => [s.id, s]));
 const WING_BY_ID = new Map(WING_STYLES.map((w) => [w.id, w]));
 
 /* =========================================================
-   1. BACKWARDS-COMPATIBLE LOCAL PERSISTENCE
+   1. BACKWARDS-COMPATIBLE LOCAL PERSISTENCE (WITH V4 SHOP)
    ========================================================= */
 function defaultSave() {
-  return {
+  return normalizeShopSave({
     pilotName: 'ACE-01',
     credits: 0,
     unlockedShips: ['star_dart'],
@@ -41,7 +59,7 @@ function defaultSave() {
       runs: 0
     },
     leaderboard: []
-  };
+  });
 }
 
 function loadSave() {
@@ -51,7 +69,7 @@ function loadSave() {
     const parsed = JSON.parse(raw);
     const base = defaultSave();
     const unlocked = Array.isArray(parsed.unlockedShips) && parsed.unlockedShips.length
-      ? Array.from(new Set(['star_dart', ...parsed.unlockedShips]))
+      ? Array.from(new Set(['star_dart', ...parsed.unlockedShips.filter((id) => SHIP_BY_ID.has(id))]))
       : ['star_dart'];
     const selectedShip = unlocked.includes(parsed.selectedShip) ? parsed.selectedShip : 'star_dart';
     const quality = VALID_QUALITIES.has(parsed.quality) ? parsed.quality : 'auto';
@@ -60,9 +78,10 @@ function loadSave() {
         ? parsed.shipCustomizations
         : {};
 
-    return {
+    return normalizeShopSave({
       ...base,
       ...parsed,
+      credits: Math.max(0, Math.floor(Number(parsed.credits) || 0)),
       unlockedShips: unlocked,
       selectedShip,
       quality,
@@ -71,7 +90,7 @@ function loadSave() {
       shipCustomizations: customMap,
       stats: { ...base.stats, ...(parsed.stats || {}) },
       leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard.slice(0, 10) : []
-    };
+    });
   } catch {
     return defaultSave();
   }
@@ -104,6 +123,8 @@ const el = {
   shieldFill: document.getElementById('shieldFill'),
   waveText: document.getElementById('waveText'),
   scoreText: document.getElementById('scoreText'),
+  revivePill: document.getElementById('revivePill'),
+  reviveText: document.getElementById('reviveText'),
   comboPill: document.getElementById('comboPill'),
   comboText: document.getElementById('comboText'),
   buffPill: document.getElementById('buffPill'),
@@ -117,6 +138,8 @@ const el = {
   bossFill: document.getElementById('bossFill'),
   perkStrip: document.getElementById('perkStrip'),
   dashBtn: document.getElementById('dashBtn'),
+  dashRingFill: document.getElementById('dashRingFill'),
+  dashLabel: document.getElementById('dashLabel'),
   dashSub: document.getElementById('dashSub'),
   banner: document.getElementById('banner'),
   muteBtn: document.getElementById('muteBtn'),
@@ -125,6 +148,7 @@ const el = {
   // Main Menu / Hangar
   menuOverlay: document.getElementById('menuOverlay'),
   pilotName: document.getElementById('pilotName'),
+  pilotSovereignBadge: document.getElementById('pilotSovereignBadge'),
   creditsDisplay: document.getElementById('creditsDisplay'),
   menuMuteBtn: document.getElementById('menuMuteBtn'),
   shipGrid: document.getElementById('shipGrid'),
@@ -137,6 +161,7 @@ const el = {
   customizerCanvas: document.getElementById('customizerCanvas'),
   customizerCraftTitle: document.getElementById('customizerCraftTitle'),
   customizerWingDesc: document.getElementById('customizerWingDesc'),
+  customizerTrailBtn: document.getElementById('customizerTrailBtn'),
   activeWingName: document.getElementById('activeWingName'),
   activeZoneLabel: document.getElementById('activeZoneLabel'),
   resetCustomBtn: document.getElementById('resetCustomBtn'),
@@ -146,6 +171,14 @@ const el = {
   customColorPicker: document.getElementById('customColorPicker'),
   customColorHex: document.getElementById('customColorHex'),
   paintPresetGrid: document.getElementById('paintPresetGrid'),
+
+  // Mega Shop
+  shopCreditsDisplay: document.getElementById('shopCreditsDisplay'),
+  shopRelicBadge: document.getElementById('shopRelicBadge'),
+  shopTrailBadge: document.getElementById('shopTrailBadge'),
+  shopRelicTabCount: document.getElementById('shopRelicTabCount'),
+  shopSubTabs: document.getElementById('shopSubTabs'),
+  shopGrid: document.getElementById('shopGrid'),
 
   // Records
   statBestScore: document.getElementById('statBestScore'),
@@ -157,6 +190,8 @@ const el = {
 
   // Perk Draft
   perkOverlay: document.getElementById('perkOverlay'),
+  perkModalPanel: document.getElementById('perkModalPanel'),
+  draftBadge: document.getElementById('draftBadge'),
   levelUpTitle: document.getElementById('levelUpTitle'),
   perkCards: document.getElementById('perkCards'),
   rerollBtn: document.getElementById('rerollBtn'),
@@ -164,6 +199,11 @@ const el = {
   // Pause
   pauseOverlay: document.getElementById('pauseOverlay'),
   pauseSummary: document.getElementById('pauseSummary'),
+  pauseBuildToggleBtn: document.getElementById('pauseBuildToggleBtn'),
+  pauseBuildTitle: document.getElementById('pauseBuildTitle'),
+  pauseBuildChevron: document.getElementById('pauseBuildChevron'),
+  pauseBuildDrawer: document.getElementById('pauseBuildDrawer'),
+  pauseBuildList: document.getElementById('pauseBuildList'),
   resumeBtn: document.getElementById('resumeBtn'),
   selfDestructBtn: document.getElementById('selfDestructBtn'),
   restartFromPauseBtn: document.getElementById('restartFromPauseBtn'),
@@ -184,6 +224,8 @@ const el = {
 const qualityBtns = Array.from(document.querySelectorAll('.quality-btn'));
 const showFpsToggles = Array.from(document.querySelectorAll('.show-fps-toggle'));
 const autoPickToggles = Array.from(document.querySelectorAll('.auto-pick-toggle'));
+const menuTabBtns = Array.from(document.querySelectorAll('.tab-btn'));
+const menuTabPanes = Array.from(document.querySelectorAll('.tab-pane'));
 
 /* =========================================================
    3. UTILITY HELPERS & AUDIO INIT
@@ -212,6 +254,16 @@ function normalizeHex(hex) {
   return '#38bdf8';
 }
 
+function playShopBuySfx() {
+  if (typeof SFX.shopBuy === 'function') SFX.shopBuy();
+  else SFX.unlock();
+}
+
+function playJackpotSfx() {
+  if (typeof SFX.jackpotDraft === 'function') SFX.jackpotDraft();
+  else SFX.levelUp();
+}
+
 SFX.init(saveData.muted);
 
 function updateMuteIcons() {
@@ -235,8 +287,19 @@ el.muteBtn.addEventListener('click', toggleMute);
 el.menuMuteBtn.addEventListener('click', toggleMute);
 updateMuteIcons();
 
+function syncHeaderMeta() {
+  const exactCredits = saveData.credits.toLocaleString();
+  el.creditsDisplay.textContent = exactCredits;
+  if (el.shopCreditsDisplay) el.shopCreditsDisplay.textContent = exactCredits;
+
+  const bonuses = computeShopBonuses(saveData);
+  if (el.pilotSovereignBadge) {
+    el.pilotSovereignBadge.style.display = bonuses.sovereignAura ? 'inline-flex' : 'none';
+  }
+}
+
 /* =========================================================
-   4. BANNER TOAST MANAGER
+   4. BANNER TOAST MANAGER (Flex-Flow, ZERO HUD Overlap)
    ========================================================= */
 let bannerTimeout = null;
 
@@ -256,7 +319,7 @@ function showBanner(text, variant = 'normal') {
 }
 
 /* =========================================================
-   5. GPU-ACCELERATED HUD UPDATES (scaleX, zero layout thrash)
+   5. GPU-ACCELERATED HUD UPDATES (scaleX + SVG Nitro/Ability Ring)
    ========================================================= */
 let lastXpText = '';
 let lastHpText = '';
@@ -264,6 +327,7 @@ let lastShieldText = '';
 let lastShieldVisible = false;
 let lastWaveText = '';
 let lastScoreText = '';
+let lastReviveCount = -1;
 let lastComboText = '';
 let lastComboVisible = false;
 let lastBuffText = '';
@@ -277,11 +341,20 @@ let lastFpsVisible = false;
 let lastBossVisible = false;
 let lastBossName = '';
 let lastBossPct = '';
-let lastDashText = '';
-let lastDashCooling = false;
 
-// Cache metadata for dynamically synthesized AI perks so #perkStrip renders exact icon/name/style
+// Dynamic Nitro / Ability button state
+let activeAbilityIsNitro = true;
+let lastAbilityLabel = '';
+let lastAbilitySub = '';
+let lastAbilityModeClass = '';
+let lastAbilityBurning = false;
+let lastAbilityCooling = false;
+let lastRingOffset = '';
+
+// Cache metadata for dynamically synthesized AI perks + active run perks map
 const aiPerkMeta = new Map();
+let lastRunPerksMap = {};
+let pauseBuildOpen = false;
 
 function cachePerkMeta(pk) {
   if (!pk || !pk.id) return;
@@ -295,6 +368,83 @@ function cachePerkMeta(pk) {
       isAiGenerated: Boolean(pk.isAiGenerated),
       aiTag: pk.aiTag || (isCursed ? '✦ AI MUTATION' : '✦ AI SYNTH')
     });
+  }
+}
+
+function getAbilityClassForMode(mode, label) {
+  const m = String(mode || '').toLowerCase();
+  const l = String(label || '').toUpperCase();
+  if (m.includes('solar') || l === 'SOLAR') return 'ability-solar';
+  if (m.includes('chrono') || l === 'CHRONO') return 'ability-chrono';
+  if (m.includes('warp') || l === 'WARP') return 'ability-warp';
+  if (m.includes('emp') || m.includes('pulse') || l === 'PULSE') return 'ability-pulse';
+  if (m.includes('nova') || m.includes('surge') || l === 'SURGE') return 'ability-surge';
+  return '';
+}
+
+function applyAbilityButtonState(ability, fallbackDashTimer = 0) {
+  const isNitro = ability ? Boolean(ability.isNitro) : activeAbilityIsNitro;
+  activeAbilityIsNitro = isNitro;
+
+  const label = ability?.label || (isNitro ? 'NITRO' : 'DASH');
+  const modeClass = getAbilityClassForMode(ability?.mode, label);
+
+  if (label !== lastAbilityLabel) {
+    el.dashLabel.textContent = label;
+    lastAbilityLabel = label;
+  }
+
+  el.dashBtn.classList.toggle('is-nitro', isNitro);
+
+  if (modeClass !== lastAbilityModeClass) {
+    el.dashBtn.classList.remove(
+      'ability-solar',
+      'ability-chrono',
+      'ability-warp',
+      'ability-pulse',
+      'ability-surge'
+    );
+    if (modeClass) el.dashBtn.classList.add(modeClass);
+    lastAbilityModeClass = modeClass;
+  }
+
+  let ringRatio = 1;
+  let subText = 'READY';
+  let burning = false;
+  let cooling = false;
+
+  if (isNitro) {
+    const maxFuel = Math.max(1, Number(ability?.maxFuel) || 100);
+    const fuel = Math.max(0, Math.min(maxFuel, Number(ability?.fuel ?? maxFuel)));
+    ringRatio = clamp01(fuel / maxFuel);
+    burning = Boolean(ability?.active);
+    cooling = fuel < 2 && !burning;
+    subText = `${Math.round(ringRatio * 100)}%`;
+  } else {
+    const cd = Math.max(0, Number(ability?.cd ?? fallbackDashTimer) || 0);
+    const maxCd = Math.max(0.1, Number(ability?.maxCd) || 2.8);
+    cooling = cd > 0.01;
+    ringRatio = cooling ? clamp01(1 - cd / maxCd) : 1;
+    subText = cooling ? `${cd.toFixed(1)}s` : 'READY';
+  }
+
+  if (burning !== lastAbilityBurning) {
+    el.dashBtn.classList.toggle('burning', burning);
+    lastAbilityBurning = burning;
+  }
+  if (cooling !== lastAbilityCooling) {
+    el.dashBtn.classList.toggle('cooling', cooling);
+    lastAbilityCooling = cooling;
+  }
+  if (subText !== lastAbilitySub) {
+    el.dashSub.textContent = subText;
+    lastAbilitySub = subText;
+  }
+
+  const nextOffset = (RING_CIRC * (1 - ringRatio)).toFixed(2);
+  if (nextOffset !== lastRingOffset && el.dashRingFill) {
+    el.dashRingFill.style.strokeDashoffset = nextOffset;
+    lastRingOffset = nextOffset;
   }
 }
 
@@ -319,7 +469,7 @@ function handleHudUpdate(data) {
     lastHpText = nextHpText;
   }
 
-  // Aegis Energy Shield bar (shown alongside Hull when shieldMax > 0)
+  // Aegis Energy Shield bar
   const hasShield = (data.shieldMax || 0) > 0;
   if (hasShield !== lastShieldVisible) {
     el.shieldPill.style.display = hasShield ? 'inline-flex' : 'none';
@@ -355,6 +505,14 @@ function handleHudUpdate(data) {
     lastScoreText = nextScore;
   }
 
+  // Second Wind Revive Badge (♥ ×N)
+  const revivesLeft = Math.max(0, Math.floor(Number(data.revivesLeft) || 0));
+  if (revivesLeft !== lastReviveCount) {
+    el.revivePill.style.display = revivesLeft > 0 ? 'inline-flex' : 'none';
+    if (revivesLeft > 0) el.reviveText.textContent = String(revivesLeft);
+    lastReviveCount = revivesLeft;
+  }
+
   // Combo pill
   const showCombo = (data.combo || 0) >= 4;
   if (showCombo !== lastComboVisible) {
@@ -370,7 +528,7 @@ function handleHudUpdate(data) {
     }
   }
 
-  // Active tactical buff pill (e.g. "⚡ FRENZY 5.2s")
+  // Active tactical buff pill
   const buffs = Array.isArray(data.activeBuffs) ? data.activeBuffs : [];
   const showBuff = buffs.length > 0;
   if (showBuff !== lastBuffVisible) {
@@ -387,7 +545,7 @@ function handleHudUpdate(data) {
     }
   }
 
-  // Open-World Sector telemetry pill ("SEC 0,0 • OBSIDIAN VOID" + gold ×1.4 ✦ bonus)
+  // Open-World Sector telemetry pill
   if (data.sector) {
     const sx = Number.isFinite(data.sector.sx) ? data.sector.sx : 0;
     const sy = Number.isFinite(data.sector.sy) ? data.sector.sy : 0;
@@ -413,7 +571,7 @@ function handleHudUpdate(data) {
     }
   }
 
-  // Optional uncapped FPS pill (green >= 90, cyan >= 55, amber < 55)
+  // Optional uncapped FPS pill
   const fpsVisible = Boolean(saveData.showFps);
   if (fpsVisible !== lastFpsVisible) {
     el.fpsPill.style.display = fpsVisible ? 'inline-flex' : 'none';
@@ -457,49 +615,198 @@ function handleHudUpdate(data) {
     }
   }
 
-  // Dash cooldown
-  const cooling = (data.dashTimer || 0) > 0;
-  if (cooling !== lastDashCooling) {
-    el.dashBtn.classList.toggle('cooling', cooling);
-    lastDashCooling = cooling;
-  }
-  const nextDashText = cooling ? `${Number(data.dashTimer).toFixed(1)}s` : 'READY';
-  if (nextDashText !== lastDashText) {
-    el.dashSub.textContent = nextDashText;
-    lastDashText = nextDashText;
-  }
-}
-
-function handlePerkStripUpdate(perksMap) {
-  el.perkStrip.innerHTML = '';
-  if (!perksMap) return;
-  for (const [id, lvl] of Object.entries(perksMap)) {
-    if (!lvl) continue;
-    const pk = PERK_BY_ID.get(id) || aiPerkMeta.get(id) || getPerkById(id);
-    if (!pk) continue;
-    const isAi = Boolean(pk.isAiGenerated);
-    const isCursed = Boolean(pk.isCursed || pk.rarity === 'cursed');
-    const chip = document.createElement('div');
-    let chipClass = 'perk-chip';
-    if (isAi && isCursed) chipClass += ' ai-synth ai-mutation';
-    else if (isAi) chipClass += ' ai-synth';
-    else if (isCursed) chipClass += ' cursed';
-    chip.className = chipClass;
-    chip.textContent = `${pk.icon || '✦'} ${lvl}`;
-    const suffix = isAi
-      ? ` (${pk.aiTag || (isCursed ? '✦ AI MUTATION' : '✦ AI SYNTH')})`
-      : isCursed
-        ? ' (Overclock)'
-        : '';
-    chip.title = `${pk.name} Lv.${lvl}${suffix}`;
-    el.perkStrip.appendChild(chip);
-  }
+  // Dynamic Hold-to-Nitro / Active Ability ring & status
+  applyAbilityButtonState(data.ability, data.dashTimer || 0);
 }
 
 /* =========================================================
-   6. ENHANCED LEVEL-UP PERK DRAFT MODAL (Common/Rare/Epic/OVERCLOCK/AI SYNTH)
+   5B. COMPACT 1-ROW PERK STRIP + PAUSE BUILD INSPECTOR
    ========================================================= */
-function handleLevelUp(level, choices, rerollsLeft) {
+function resolvePerkEntry(id, lvl) {
+  const pk = PERK_BY_ID.get(id) || aiPerkMeta.get(id) || getPerkById(id);
+  const isAi = Boolean(pk?.isAiGenerated || String(id).startsWith('ai_'));
+  const isCursed = Boolean(pk?.isCursed || pk?.rarity === 'cursed');
+  return {
+    id,
+    lvl,
+    name: pk?.name || (isAi ? 'AI Synth Mod' : id),
+    icon: pk?.icon || (isAi ? '✦' : isCursed ? '☢' : '⚡'),
+    isAi,
+    isCursed,
+    aiTag: pk?.aiTag || (isCursed ? '✦ AI MUTATION' : '✦ AI SYNTH')
+  };
+}
+
+function handlePerkStripUpdate(perksMap) {
+  lastRunPerksMap = perksMap ? { ...perksMap } : {};
+  el.perkStrip.innerHTML = '';
+  if (!perksMap) return;
+
+  const corePerks = [];
+  let aiStacks = 0;
+  let aiDistinct = 0;
+  let cursedStacks = 0;
+  let cursedDistinct = 0;
+
+  for (const [id, rawLvl] of Object.entries(perksMap)) {
+    const lvl = Math.floor(Number(rawLvl) || 0);
+    if (lvl <= 0) continue;
+    const item = resolvePerkEntry(id, lvl);
+    if (item.isAi) {
+      aiStacks += lvl;
+      aiDistinct += 1;
+    } else if (item.isCursed) {
+      cursedStacks += lvl;
+      cursedDistinct += 1;
+    } else {
+      corePerks.push(item);
+    }
+  }
+
+  // Sort core perks by stack level descending so highest-impact perks show first
+  corePerks.sort((a, b) => b.lvl - a.lvl);
+
+  const hasAi = aiStacks > 0;
+  const hasCursed = cursedStacks > 0;
+  const specialCount = (hasAi ? 1 : 0) + (hasCursed ? 1 : 0);
+
+  // Strictly keep <= 5 compact chips on 1 horizontal row so the arena is NEVER covered
+  let maxCoreShown = 3;
+  if (specialCount === 2 && corePerks.length > 2) {
+    maxCoreShown = 2;
+  }
+
+  const visibleCore = corePerks.slice(0, maxCoreShown);
+  const overflowCount = Math.max(0, corePerks.length - visibleCore.length);
+
+  for (const item of visibleCore) {
+    const chip = document.createElement('div');
+    chip.className = 'perk-chip';
+    chip.textContent = `${item.icon} ${item.lvl}`;
+    chip.title = `${item.name} Lv.${item.lvl}`;
+    el.perkStrip.appendChild(chip);
+  }
+
+  if (hasAi) {
+    const chip = document.createElement('div');
+    chip.className = 'perk-chip ai-synth';
+    chip.textContent = `✦ AI ×${aiStacks}`;
+    chip.title = `${aiDistinct} AI Synth perk${aiDistinct === 1 ? '' : 's'} (${aiStacks} total stacks) — inspect in Pause`;
+    el.perkStrip.appendChild(chip);
+  }
+
+  if (hasCursed) {
+    const chip = document.createElement('div');
+    chip.className = 'perk-chip cursed';
+    chip.textContent = `☢ ×${cursedStacks}`;
+    chip.title = `${cursedDistinct} Overclock perk${cursedDistinct === 1 ? '' : 's'} (${cursedStacks} total stacks) — inspect in Pause`;
+    el.perkStrip.appendChild(chip);
+  }
+
+  if (overflowCount > 0) {
+    const chip = document.createElement('div');
+    chip.className = 'perk-chip perk-overflow';
+    chip.textContent = `+${overflowCount}`;
+    chip.title = `+${overflowCount} more perks — open Pause to view full Active Build`;
+    el.perkStrip.appendChild(chip);
+  }
+
+  // If Pause overlay is currently visible, keep the Active Build inspector synced live
+  if (!el.pauseOverlay.classList.contains('hidden')) {
+    renderPauseBuildInspector(lastRunPerksMap);
+  }
+}
+
+function renderPauseBuildInspector(perksMap) {
+  const source = perksMap && Object.keys(perksMap).length ? perksMap : lastRunPerksMap;
+  const entries = [];
+  let totalStacks = 0;
+
+  for (const [id, rawLvl] of Object.entries(source || {})) {
+    const lvl = Math.floor(Number(rawLvl) || 0);
+    if (lvl <= 0) continue;
+    totalStacks += lvl;
+    entries.push(resolvePerkEntry(id, lvl));
+  }
+
+  // Sort: AI perks first, then Cursed, then Core by level descending
+  entries.sort((a, b) => {
+    const catA = a.isAi ? 0 : a.isCursed ? 1 : 2;
+    const catB = b.isAi ? 0 : b.isCursed ? 1 : 2;
+    if (catA !== catB) return catA - catB;
+    return b.lvl - a.lvl;
+  });
+
+  const labelCount = entries.length;
+  const stackSuffix = totalStacks > labelCount ? ` • ${totalStacks} Stacks` : '';
+  el.pauseBuildTitle.textContent = `📋 Active Build (${labelCount} Perk${labelCount === 1 ? '' : 's'}${stackSuffix})`;
+
+  el.pauseBuildList.innerHTML = '';
+  if (!entries.length) {
+    el.pauseBuildList.innerHTML = '<div class="pause-build-empty">No perks drafted yet this sortie.</div>';
+    return;
+  }
+
+  for (const item of entries) {
+    const row = document.createElement('div');
+    let cls = 'pause-build-row';
+    if (item.isAi) cls += ' is-ai';
+    else if (item.isCursed) cls += ' is-cursed';
+    row.className = cls;
+
+    const badgeText = item.isAi
+      ? item.aiTag
+      : item.isCursed
+        ? 'OVERCLOCK'
+        : '';
+
+    row.innerHTML = `
+      <div class="pause-build-left">
+        <span>${escapeHtml(item.icon)}</span>
+        <span class="pause-build-name">${escapeHtml(item.name)}</span>
+        ${badgeText ? `<span class="pause-build-tag">${escapeHtml(badgeText)}</span>` : ''}
+      </div>
+      <span class="pause-build-lvl">Lv.${item.lvl}</span>
+    `;
+    el.pauseBuildList.appendChild(row);
+  }
+}
+
+el.pauseBuildToggleBtn.addEventListener('click', () => {
+  pauseBuildOpen = !pauseBuildOpen;
+  el.pauseBuildToggleBtn.classList.toggle('open', pauseBuildOpen);
+  el.pauseBuildToggleBtn.setAttribute('aria-expanded', String(pauseBuildOpen));
+  el.pauseBuildDrawer.classList.toggle('open', pauseBuildOpen);
+  if (pauseBuildOpen) renderPauseBuildInspector(lastRunPerksMap);
+  SFX.uiClick();
+});
+
+/* =========================================================
+   6. WILD RNG LEVEL-UP PERK DRAFT MODAL (draftMeta THEMES)
+   ========================================================= */
+function handleLevelUp(level, choices, rerollsLeft, draftMeta) {
+  engine.setAbilityHeld?.(false);
+
+  const meta = draftMeta || {};
+  const draftType = meta.draftType || choices?.draftType || 'standard';
+  const rawTheme = meta.draftTheme || choices?.draftTheme || 'standard';
+  const draftTheme = VALID_DRAFT_THEMES.includes(rawTheme) ? rawTheme : 'standard';
+  const draftLabel = meta.draftLabel || choices?.draftLabel || 'TACTICAL UPGRADE DRAFT';
+
+  // Style modal border, glow & badge according to Wild RNG draftTheme
+  if (el.perkModalPanel) {
+    VALID_DRAFT_THEMES.forEach((t) => el.perkModalPanel.classList.remove(`draft-${t}`));
+    el.perkModalPanel.classList.add(`draft-${draftTheme}`);
+  }
+  if (el.draftBadge) {
+    el.draftBadge.textContent = draftLabel;
+  }
+
+  // Celebrate jackpot drafts with dedicated SFX
+  if (draftType === 'all_epic' || draftType === 'ai_jackpot' || draftTheme === 'epic' || draftTheme === 'ai_jackpot') {
+    playJackpotSfx();
+  }
+
   el.levelUpTitle.textContent = `LEVEL ${level} REACHED!`;
   el.perkCards.innerHTML = '';
 
@@ -595,6 +902,8 @@ function handleLevelUp(level, choices, rerollsLeft) {
    7. GAME OVER, MILESTONE UNLOCKS & LEADERBOARD
    ========================================================= */
 function handleGameOver(summary) {
+  engine.setAbilityHeld?.(false);
+
   const totalEarned = summary.totalEarned || 0;
   saveData.credits += totalEarned;
 
@@ -605,7 +914,7 @@ function handleGameOver(summary) {
   if (summary.wave > saveData.stats.bestWave) saveData.stats.bestWave = summary.wave;
   if (summary.level > saveData.stats.bestLevel) saveData.stats.bestLevel = summary.level;
 
-  // Milestone ship unlocks (backwards-compatible with v1!)
+  // Milestone ship unlocks (standard 6 ships; mythic ships unlock exclusively in Shop Mythic Vault)
   const newlyUnlocked = [];
   const checkUnlock = (id, cond) => {
     if (cond && !saveData.unlockedShips.includes(id)) {
@@ -620,6 +929,7 @@ function handleGameOver(summary) {
   checkUnlock('phantom_jet', summary.score >= 6500);
   checkUnlock('astral_mothership', summary.wave >= 7);
 
+  const bonuses = computeShopBonuses(saveData);
   saveData.leaderboard.push({
     pilot: saveData.pilotName || 'ACE-01',
     score: summary.score || 0,
@@ -627,17 +937,20 @@ function handleGameOver(summary) {
     level: summary.level || 1,
     kills: summary.kills || 0,
     shipName: summary.shipName || 'Star Dart',
+    sovereign: Boolean(bonuses.sovereignAura),
     date: Date.now()
   });
   saveData.leaderboard.sort((a, b) => b.score - a.score);
   saveData.leaderboard = saveData.leaderboard.slice(0, 10);
   persistSave();
+  syncHeaderMeta();
 
   el.perkOverlay.classList.add('hidden');
   el.pauseOverlay.classList.add('hidden');
   resetSelfDestructArm();
 
-  el.goShipLine.textContent = `${summary.shipName} (${summary.shipCategory}) • Pilot ${saveData.pilotName}`;
+  const sovPrefix = bonuses.sovereignAura ? '👑 [SOVEREIGN] ' : '';
+  el.goShipLine.textContent = `${summary.shipName} (${summary.shipCategory}) • ${sovPrefix}${saveData.pilotName}`;
   el.goScore.textContent = (summary.score || 0).toLocaleString();
   el.goCredits.textContent = `+${totalEarned.toLocaleString()} ✦`;
   el.goWaveLvl.textContent = `W${summary.wave} • Lv.${summary.level}`;
@@ -699,12 +1012,16 @@ const engine = createGameEngine(el.canvas, {
     el.perkOverlay.classList.add('hidden');
   },
   onPauseChange: (isPaused) => {
+    engine.setAbilityHeld?.(false);
     if (isPaused) {
       const snap = engine.getRunSnapshot();
       const sectorTag = snap.sector
         ? ` • SEC ${snap.sector.sx},${snap.sector.sy}`
         : '';
       el.pauseSummary.textContent = `${snap.shipName} • Wave ${snap.wave} • Level ${snap.level} • Score ${snap.score.toLocaleString()}${sectorTag}`;
+      if (snap.perks) lastRunPerksMap = { ...snap.perks };
+      renderPauseBuildInspector(lastRunPerksMap);
+
       const pending = snap.pendingCredits ?? engine.getPendingCredits?.() ?? 0;
       lastPendingCredits = Math.max(0, Math.round(pending));
       resetSelfDestructArm();
@@ -732,7 +1049,7 @@ engine.setShowFps(saveData.showFps);
 engine.setAutoPickPerks(saveData.autoPickPerks);
 
 /* =========================================================
-   9. GRAPHICS / PERFORMANCE & AUTO-PICK CONTROLS (Synced in Guide & Pause)
+   9. GRAPHICS / PERFORMANCE & AUTO-PICK CONTROLS
    ========================================================= */
 function syncPerformanceControls() {
   qualityBtns.forEach((btn) => {
@@ -783,11 +1100,33 @@ autoPickToggles.forEach((toggle) => {
 syncPerformanceControls();
 
 /* =========================================================
-   10. HANGAR + INTERACTIVE CRAFT CUSTOMIZER STUDIO
+   10. HANGAR + INTERACTIVE CRAFT CUSTOMIZER STUDIO (9 WINGS + EXOTIC PRESETS)
    ========================================================= */
 let customizerOpen = false;
 let activeColorZone = 'hull'; // 'hull' | 'wings' | 'cockpit' | 'glow'
 let previewRafId = null;
+let activeShopCat = 'upgrades';
+
+function switchMenuTab(tabId, subShopCat = null) {
+  menuTabBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === tabId));
+  menuTabPanes.forEach((p) => p.classList.toggle('active', p.id === `tab-${tabId}`));
+
+  if (tabId === 'shop') {
+    if (subShopCat && VALID_SHOP_CATS.has(subShopCat)) {
+      activeShopCat = subShopCat;
+    }
+    renderShop();
+    stopPreviewLoop();
+  } else if (tabId === 'leaderboard') {
+    renderLeaderboard();
+    stopPreviewLoop();
+  } else if (tabId === 'hangar') {
+    renderHangar();
+    if (customizerOpen) startPreviewLoop();
+  } else {
+    stopPreviewLoop();
+  }
+}
 
 function getActiveShip() {
   return SHIP_BY_ID.get(saveData.selectedShip) || SHIPS[0];
@@ -795,6 +1134,10 @@ function getActiveShip() {
 
 function getActiveCustom() {
   return getShipCustomization(saveData, getActiveShip().id);
+}
+
+function canUseWingOnShip(wingId, ship) {
+  return isWingUnlocked(saveData, wingId) || (ship && ship.defaultWing === wingId);
 }
 
 function updateSelectedShipCustom(mutator) {
@@ -814,27 +1157,27 @@ function updateSelectedShipCustom(mutator) {
   updateShipCardThumbnail(ship.id);
 }
 
-function createShipMiniCanvas(ship) {
+function createShipMiniCanvas(ship, sizePx = 46, shipRadius = 13.5) {
   const c = document.createElement('canvas');
-  c.width = 92;
-  c.height = 92;
-  c.style.width = '46px';
-  c.style.height = '46px';
+  c.width = sizePx * 2;
+  c.height = sizePx * 2;
+  c.style.width = `${sizePx}px`;
+  c.style.height = `${sizePx}px`;
   c.dataset.shipMini = ship.id;
-  drawShipMiniPreview(c, ship.id);
+  drawShipMiniPreview(c, ship.id, sizePx, shipRadius);
   return c;
 }
 
-function drawShipMiniPreview(canvasEl, shipId) {
+function drawShipMiniPreview(canvasEl, shipId, sizePx = 46, shipRadius = 13.5) {
   const g = canvasEl.getContext('2d');
   if (!g) return;
   g.clearRect(0, 0, canvasEl.width, canvasEl.height);
   g.save();
   g.scale(2, 2);
-  g.translate(23, 23);
+  g.translate(sizePx * 0.5, sizePx * 0.5);
   g.rotate(-Math.PI / 4);
   const custom = getShipCustomization(saveData, shipId);
-  drawShipDetailed(g, shipId, custom, 0.75, 13.5);
+  drawShipDetailed(g, shipId, custom, 0.75, shipRadius);
   g.restore();
 }
 
@@ -867,11 +1210,11 @@ function renderPreviewFrame(ts) {
     const t = ts * 0.001;
     const ship = getActiveShip();
     const custom = getActiveCustom();
+    const bonuses = computeShopBonuses(saveData);
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, cssW, cssH);
 
-    // Subtle concentric holographic ring under the craft
     const cx = cssW * 0.5;
     const cy = cssH * 0.52 + Math.sin(t * 2.4) * 3.5;
     g.strokeStyle = 'rgba(56, 189, 248, 0.2)';
@@ -880,15 +1223,19 @@ function renderPreviewFrame(ts) {
     g.arc(cx, cssH * 0.52, 41, 0, Math.PI * 2);
     g.stroke();
 
-    // Live rotating + banking motion so wings, hull, cockpit & thrusters shine
     const baseAngle = -Math.PI / 2 + Math.sin(t * 1.15) * 0.42 + t * 0.45;
     const bankScaleY = 0.88 + 0.12 * Math.cos(t * 2.1);
+    const boosting = Math.sin(t * 2.5) > 0.45;
 
     g.save();
     g.translate(cx, cy);
     g.rotate(baseAngle);
     g.scale(1, bankScaleY);
-    drawShipDetailed(g, ship.id, custom, t, 28, { boost: Math.sin(t * 2.5) > 0.45 });
+    drawShipDetailed(g, ship.id, custom, t, 28, {
+      boost: boosting,
+      nitroActive: boosting && Boolean(ship.isNitro),
+      sovereignAura: bonuses.sovereignAura
+    });
     g.restore();
   }
 
@@ -908,26 +1255,73 @@ function stopPreviewLoop() {
   }
 }
 
-function buildCustomizerStaticControls() {
-  // Wing Style Pills (all 6 WING_STYLES)
+function renderWingStylePills() {
+  const ship = getActiveShip();
+  const custom = getActiveCustom();
   el.wingStyleGrid.innerHTML = '';
+
   WING_STYLES.forEach((w) => {
+    const isExotic = Boolean(w.exotic);
+    const unlocked = canUseWingOnShip(w.id, ship);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'wing-pill';
+    let cls = 'wing-pill';
+    if (isExotic) cls += unlocked ? ' exotic' : ' exotic-locked';
+    if (custom.wingStyle === w.id) cls += ' active';
+    btn.className = cls;
     btn.dataset.wing = w.id;
-    btn.textContent = w.name;
-    btn.title = w.desc;
+    btn.title = unlocked ? w.desc : `${w.desc} — Unlock in Shop (Trails & Style)`;
+
+    if (!unlocked) {
+      btn.innerHTML = `<span>${escapeHtml(w.name)}</span><span class="wing-lock-tag">🔒 Shop</span>`;
+      btn.addEventListener('click', () => {
+        SFX.uiClick();
+        switchMenuTab('shop', 'cosmetics');
+      });
+    } else {
+      btn.textContent = isExotic ? `✦ ${w.name}` : w.name;
+      btn.addEventListener('click', () => {
+        updateSelectedShipCustom((next) => {
+          next.wingStyle = w.id;
+        });
+        SFX.uiClick();
+      });
+    }
+    el.wingStyleGrid.appendChild(btn);
+  });
+}
+
+function renderPaintPresets() {
+  el.paintPresetGrid.innerHTML = '';
+  const exoticPresets = getUnlockedExoticPresets(saveData);
+  const allPresets = [...COLOR_PRESETS, ...exoticPresets];
+
+  allPresets.forEach((preset) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-btn' + (preset.exotic ? ' exotic-preset' : '');
+    btn.dataset.preset = preset.id;
+    btn.innerHTML = `
+      <span>${preset.exotic ? '✦ ' : ''}${escapeHtml(preset.name)}</span>
+      <span class="preset-dots">
+        <i style="background:${preset.colors.hull}"></i>
+        <i style="background:${preset.colors.wings}"></i>
+        <i style="background:${preset.colors.cockpit}"></i>
+        <i style="background:${preset.colors.glow}"></i>
+      </span>
+    `;
     btn.addEventListener('click', () => {
       updateSelectedShipCustom((next) => {
-        next.wingStyle = w.id;
+        next.colors = { ...preset.colors };
       });
       SFX.uiClick();
     });
-    el.wingStyleGrid.appendChild(btn);
+    el.paintPresetGrid.appendChild(btn);
   });
+}
 
-  // 4-Part Color Zone Tabs (Hull, Wings, Cockpit, Glow)
+function buildCustomizerStaticControls() {
+  // 4-Part Color Zone Tabs
   el.colorZoneTabs.querySelectorAll('.zone-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       activeColorZone = tab.dataset.zone || 'hull';
@@ -954,7 +1348,7 @@ function buildCustomizerStaticControls() {
     el.colorSwatchGrid.appendChild(sw);
   });
 
-  // Native <input type="color"> picker for unlimited custom colors
+  // Native <input type="color"> picker
   el.customColorPicker.addEventListener('input', () => {
     const val = normalizeHex(el.customColorPicker.value);
     updateSelectedShipCustom((next) => {
@@ -962,29 +1356,10 @@ function buildCustomizerStaticControls() {
     });
   });
 
-  // 6 Quick Paint Presets
-  el.paintPresetGrid.innerHTML = '';
-  COLOR_PRESETS.forEach((preset) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'preset-btn';
-    btn.dataset.preset = preset.id;
-    btn.innerHTML = `
-      <span>${escapeHtml(preset.name)}</span>
-      <span class="preset-dots">
-        <i style="background:${preset.colors.hull}"></i>
-        <i style="background:${preset.colors.wings}"></i>
-        <i style="background:${preset.colors.cockpit}"></i>
-        <i style="background:${preset.colors.glow}"></i>
-      </span>
-    `;
-    btn.addEventListener('click', () => {
-      updateSelectedShipCustom((next) => {
-        next.colors = { ...preset.colors };
-      });
-      SFX.uiClick();
-    });
-    el.paintPresetGrid.appendChild(btn);
+  // Quick Thruster Trail indicator -> jump to Shop Trails & Style
+  el.customizerTrailBtn.addEventListener('click', () => {
+    SFX.uiClick();
+    switchMenuTab('shop', 'cosmetics');
   });
 
   // Reset Default button
@@ -1020,18 +1395,19 @@ function refreshCustomizerUI() {
   const ship = getActiveShip();
   const custom = getActiveCustom();
   const wingDef = WING_BY_ID.get(custom.wingStyle) || WING_STYLES[0];
+  const trailCfg = getTrailConfig(saveData.shop?.equippedTrail);
 
   el.selectedCraftName.textContent = `${ship.name} • ${wingDef.name}`;
   el.customizerCraftTitle.textContent = `${ship.name} (${ship.category})`;
   el.customizerWingDesc.textContent = wingDef.desc;
   el.activeWingName.textContent = wingDef.name;
+  if (el.customizerTrailBtn) {
+    el.customizerTrailBtn.textContent = `${trailCfg.icon || '✨'} Trail: ${trailCfg.name}`;
+  }
 
-  // Highlight active wing pill
-  el.wingStyleGrid.querySelectorAll('.wing-pill').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.wing === custom.wingStyle);
-  });
+  renderWingStylePills();
+  renderPaintPresets();
 
-  // Update 4-zone color dots & active zone tab
   const zoneLabels = { hull: 'HULL', wings: 'WINGS', cockpit: 'COCKPIT', glow: 'GLOW / THRUSTERS' };
   el.activeZoneLabel.textContent = zoneLabels[activeColorZone] || 'HULL';
   el.colorZoneTabs.querySelectorAll('.zone-tab').forEach((tab) => {
@@ -1042,7 +1418,6 @@ function refreshCustomizerUI() {
     }
   });
 
-  // Sync swatches & native color input to active zone's hex
   const activeHex = normalizeHex(custom.colors[activeColorZone]);
   el.customColorPicker.value = activeHex;
   el.customColorHex.textContent = activeHex.toUpperCase();
@@ -1052,17 +1427,39 @@ function refreshCustomizerUI() {
   });
 }
 
+function getShipAbilityBadgeInfo(ship) {
+  const isNitro = Boolean(ship.isNitro);
+  const label = ship.abilityName || (isNitro ? 'NITRO' : 'DASH');
+  const mode = String(ship.abilityMode || '');
+  if (mode === 'nitro_solar' || label === 'SOLAR') {
+    return { text: '☀️ HOLD SOLAR NITRO', cls: 'solar' };
+  }
+  if (mode === 'nitro_chronos' || label === 'CHRONO') {
+    return { text: '⏳ HOLD CHRONO NITRO', cls: 'chrono' };
+  }
+  if (isNitro) {
+    return { text: `🔥 HOLD ${label}`, cls: 'nitro' };
+  }
+  const tapIcon = label === 'WARP' ? '⚡' : label === 'PULSE' ? '🛡' : '💥';
+  return { text: `${tapIcon} TAP ${label}`, cls: '' };
+}
+
 function renderHangar() {
-  el.creditsDisplay.textContent = saveData.credits.toLocaleString();
+  syncHeaderMeta();
   el.shipGrid.innerHTML = '';
 
   SHIPS.forEach((ship) => {
     const unlocked = saveData.unlockedShips.includes(ship.id);
     const selected = saveData.selectedShip === ship.id;
+    const isShopOnly = Boolean(ship.shopOnly);
     const canBuy = !unlocked && saveData.credits >= ship.cost;
 
     const card = document.createElement('div');
-    card.className = 'ship-card' + (selected ? ' selected' : '') + (!unlocked ? ' locked' : '');
+    card.className =
+      'ship-card' +
+      (selected ? ' selected' : '') +
+      (isShopOnly ? ' mythic-ship' : '') +
+      (!unlocked ? ' locked' : '');
     card.dataset.shipId = ship.id;
 
     const head = document.createElement('div');
@@ -1074,7 +1471,7 @@ function renderHangar() {
     const cat = document.createElement('span');
     cat.className = 'ship-cat';
     cat.style.color = ship.color || ship.defaultColors?.wings || '#38bdf8';
-    cat.textContent = ship.category;
+    cat.textContent = isShopOnly ? `👑 ${ship.category}` : ship.category;
 
     head.append(prev, cat);
 
@@ -1084,7 +1481,13 @@ function renderHangar() {
 
     const weapon = document.createElement('div');
     weapon.className = 'ship-weapon';
-    weapon.textContent = ship.weaponName;
+    weapon.textContent = `⚔ ${ship.weaponName}`;
+
+    const abInfo = getShipAbilityBadgeInfo(ship);
+    const abilityBadge = document.createElement('div');
+    abilityBadge.className = 'ship-ability-badge' + (abInfo.cls ? ` ${abInfo.cls}` : '');
+    abilityBadge.textContent = abInfo.text;
+    if (ship.abilityDesc) abilityBadge.title = ship.abilityDesc;
 
     const passive = document.createElement('div');
     passive.className = 'ship-passive';
@@ -1098,7 +1501,7 @@ function renderHangar() {
       <div class="stat-row"><span>PWR</span><div class="stat-track"><div class="stat-fill" style="width:${ship.bars.pwr}%;background:#f472b6;"></div></div></div>
     `;
 
-    card.append(head, name, weapon, passive, bars);
+    card.append(head, name, weapon, abilityBadge, passive, bars);
 
     if (!unlocked) {
       const hint = document.createElement('div');
@@ -1107,19 +1510,42 @@ function renderHangar() {
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'unlock-btn' + (canBuy ? ' can-buy' : '');
-      btn.textContent = canBuy ? `UNLOCK NOW • ✦ ${ship.cost}` : `🔒 ✦ ${ship.cost}`;
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (saveData.credits >= ship.cost) {
-          saveData.credits -= ship.cost;
-          saveData.unlockedShips.push(ship.id);
-          saveData.selectedShip = ship.id;
-          persistSave();
-          SFX.unlock();
-          renderHangar();
-        }
-      });
+      if (isShopOnly) {
+        btn.className = 'unlock-btn ' + (canBuy ? 'can-buy' : 'vault-link');
+        btn.textContent = canBuy
+          ? `👑 BUY • ✦ ${formatCredits(ship.cost)}`
+          : `👑 VAULT • ✦ ${formatCredits(ship.cost)}`;
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (saveData.credits >= ship.cost) {
+            saveData.credits -= ship.cost;
+            saveData.unlockedShips.push(ship.id);
+            saveData.selectedShip = ship.id;
+            persistSave();
+            playShopBuySfx();
+            renderHangar();
+          } else {
+            SFX.uiClick();
+            switchMenuTab('shop', 'mythics');
+          }
+        });
+      } else {
+        btn.className = 'unlock-btn' + (canBuy ? ' can-buy' : '');
+        btn.textContent = canBuy
+          ? `UNLOCK NOW • ✦ ${formatCredits(ship.cost)}`
+          : `🔒 ✦ ${formatCredits(ship.cost)}`;
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (saveData.credits >= ship.cost) {
+            saveData.credits -= ship.cost;
+            saveData.unlockedShips.push(ship.id);
+            saveData.selectedShip = ship.id;
+            persistSave();
+            SFX.unlock();
+            renderHangar();
+          }
+        });
+      }
       card.append(hint, btn);
     } else {
       card.addEventListener('click', () => {
@@ -1138,11 +1564,424 @@ function renderHangar() {
   refreshCustomizerUI();
 }
 
+/* =========================================================
+   10B. FULL-FLEDGED 4-CATEGORY MEGA SHOP CONTROLLER
+   ========================================================= */
+function updateShopHeaderBadges() {
+  syncHeaderMeta();
+  normalizeShopSave(saveData);
+  const eqRelics = saveData.shop.equippedRelics.length;
+  const trailCfg = getTrailConfig(saveData.shop.equippedTrail);
+
+  if (el.shopRelicBadge) el.shopRelicBadge.textContent = `🔮 Relics ${eqRelics}/${MAX_EQUIPPED_RELICS}`;
+  if (el.shopRelicTabCount) el.shopRelicTabCount.textContent = `${eqRelics}/${MAX_EQUIPPED_RELICS}`;
+  if (el.shopTrailBadge) el.shopTrailBadge.textContent = `${trailCfg.icon || '✨'} ${trailCfg.name}`;
+
+  if (el.shopSubTabs) {
+    el.shopSubTabs.querySelectorAll('.shop-subtab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.shopCat === activeShopCat);
+    });
+  }
+}
+
+function renderShopUpgrades() {
+  const row = document.createElement('div');
+  row.className = 'shop-cards-row cols-2';
+
+  SHOP_UPGRADES.forEach((u) => {
+    const rank = saveData.shop.upgrades[u.id] || 0;
+    const isMax = rank >= u.maxRank;
+    const nextCost = isMax ? 0 : getUpgradeCost(u, rank);
+    const canBuy = !isMax && saveData.credits >= nextCost;
+
+    const card = document.createElement('div');
+    card.className = `shop-card rarity-${u.rarity || 'common'}`;
+    card.dataset.shopItem = u.id;
+
+    let pipsHtml = '';
+    for (let i = 0; i < u.maxRank; i++) {
+      pipsHtml += `<span class="rank-pip${i < rank ? ' filled' : ''}"></span>`;
+    }
+
+    card.innerHTML = `
+      <div class="shop-card-top">
+        <div class="shop-card-ident">
+          <div class="shop-icon-box">${escapeHtml(u.icon)}</div>
+          <div class="shop-card-title-wrap">
+            <div class="shop-card-name">${escapeHtml(u.name)}</div>
+            <div class="shop-card-meta">Lv ${rank} / ${u.maxRank}</div>
+          </div>
+        </div>
+        <span class="shop-rarity-tag ${escapeHtml(u.rarity || 'common')}">${escapeHtml(u.rarity || 'common')}</span>
+      </div>
+      <div class="rank-pips">${pipsHtml}</div>
+      <div class="shop-card-desc">${escapeHtml(u.perRankLabel)}</div>
+      ${rank > 0 ? `<div class="shop-card-bonus">Active: ${escapeHtml(u.effectText(rank))}</div>` : ''}
+    `;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    if (isMax) {
+      btn.className = 'shop-action-btn maxed-btn';
+      btn.disabled = true;
+      btn.textContent = '✓ MAX RANK';
+    } else {
+      btn.className = 'shop-action-btn' + (canBuy ? ' can-buy' : '');
+      btn.disabled = !canBuy;
+      btn.textContent = `UPGRADE • ✦ ${formatCredits(nextCost)}`;
+      btn.addEventListener('click', () => {
+        if (saveData.credits < nextCost) return;
+        saveData.credits -= nextCost;
+        saveData.shop.upgrades[u.id] = rank + 1;
+        normalizeShopSave(saveData);
+        persistSave();
+        playShopBuySfx();
+        renderShop();
+      });
+    }
+
+    card.appendChild(btn);
+    row.appendChild(card);
+  });
+
+  el.shopGrid.appendChild(row);
+}
+
+function renderShopRelics() {
+  const row = document.createElement('div');
+  row.className = 'shop-cards-row cols-2';
+
+  const ownedSet = new Set(saveData.shop.ownedRelics);
+  const equippedArr = saveData.shop.equippedRelics;
+
+  SHOP_RELICS.forEach((relic) => {
+    const owned = ownedSet.has(relic.id);
+    const equipped = equippedArr.includes(relic.id);
+    const canBuy = !owned && saveData.credits >= relic.cost;
+
+    const card = document.createElement('div');
+    card.className = `shop-card rarity-${relic.rarity || 'rare'}` + (equipped ? ' equipped' : '');
+    card.dataset.shopItem = relic.id;
+
+    card.innerHTML = `
+      <div class="shop-card-top">
+        <div class="shop-card-ident">
+          <div class="shop-icon-box">${escapeHtml(relic.icon)}</div>
+          <div class="shop-card-title-wrap">
+            <div class="shop-card-name">${escapeHtml(relic.name)}</div>
+            <div class="shop-card-meta">${escapeHtml(relic.shortEffect)}</div>
+          </div>
+        </div>
+        <span class="shop-rarity-tag ${escapeHtml(relic.rarity || 'rare')}">${equipped ? 'EQUIPPED' : escapeHtml(relic.rarity || 'rare')}</span>
+      </div>
+      <div class="shop-card-desc">${escapeHtml(relic.desc)}</div>
+    `;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+
+    if (!owned) {
+      btn.className = 'shop-action-btn' + (canBuy ? ' can-buy' : '');
+      btn.disabled = !canBuy;
+      btn.textContent = `BUY RELIC • ✦ ${formatCredits(relic.cost)}`;
+      btn.addEventListener('click', () => {
+        if (saveData.credits < relic.cost) return;
+        saveData.credits -= relic.cost;
+        saveData.shop.ownedRelics.push(relic.id);
+        if (saveData.shop.equippedRelics.length < MAX_EQUIPPED_RELICS) {
+          saveData.shop.equippedRelics.push(relic.id);
+        }
+        normalizeShopSave(saveData);
+        persistSave();
+        playShopBuySfx();
+        renderShop();
+      });
+    } else if (equipped) {
+      btn.className = 'shop-action-btn equipped-btn';
+      btn.textContent = '✓ EQUIPPED (TAP TO UNEQUIP)';
+      btn.addEventListener('click', () => {
+        saveData.shop.equippedRelics = saveData.shop.equippedRelics.filter((id) => id !== relic.id);
+        normalizeShopSave(saveData);
+        persistSave();
+        SFX.uiClick();
+        renderShop();
+      });
+    } else {
+      const slotsFull = equippedArr.length >= MAX_EQUIPPED_RELICS;
+      btn.className = 'shop-action-btn equip-btn';
+      btn.textContent = slotsFull ? 'EQUIP (REPLACES SLOT 1)' : 'EQUIP RELIC';
+      btn.addEventListener('click', () => {
+        if (saveData.shop.equippedRelics.length >= MAX_EQUIPPED_RELICS) {
+          saveData.shop.equippedRelics.shift();
+        }
+        saveData.shop.equippedRelics.push(relic.id);
+        normalizeShopSave(saveData);
+        persistSave();
+        SFX.uiClick();
+        renderShop();
+      });
+    }
+
+    card.appendChild(btn);
+    row.appendChild(card);
+  });
+
+  el.shopGrid.appendChild(row);
+}
+
+function renderShopCosmetics() {
+  const ownedSet = new Set(saveData.shop.ownedCosmetics);
+  const groups = [
+    { subType: 'trail', title: '✨ THRUSTER TRAILS' },
+    { subType: 'wing', title: '🪽 EXOTIC WING STYLES (CUSTOMIZER)' },
+    { subType: 'finish', title: '🎨 EXOTIC PAINT FINISHES (CUSTOMIZER)' },
+    { subType: 'aura', title: '👑 ULTIMATE PRESTIGE AURA' }
+  ];
+
+  groups.forEach((grp) => {
+    const items = SHOP_COSMETICS.filter((c) => c.subType === grp.subType);
+    if (!items.length) return;
+
+    const heading = document.createElement('div');
+    heading.className = 'shop-section-heading';
+    heading.textContent = grp.title;
+    el.shopGrid.appendChild(heading);
+
+    const row = document.createElement('div');
+    row.className = 'shop-cards-row' + (grp.subType === 'aura' ? '' : ' cols-2');
+
+    items.forEach((item) => {
+      const owned = ownedSet.has(item.id) || item.cost === 0;
+      const isEquipped =
+        (item.subType === 'trail' && saveData.shop.equippedTrail === item.id) ||
+        (item.subType === 'aura' && saveData.shop.equippedAura === item.id);
+      const canBuy = !owned && saveData.credits >= item.cost;
+
+      const card = document.createElement('div');
+      card.className = `shop-card rarity-${item.rarity || 'common'}` + (isEquipped ? ' equipped' : '');
+      card.dataset.shopItem = item.id;
+
+      const swatchDots = (item.previewColors || [])
+        .map((c) => `<i style="background:${c}"></i>`)
+        .join('');
+
+      card.innerHTML = `
+        <div class="shop-card-top">
+          <div class="shop-card-ident">
+            <div class="shop-icon-box">${escapeHtml(item.icon)}</div>
+            <div class="shop-card-title-wrap">
+              <div class="shop-card-name">${escapeHtml(item.name)}</div>
+              ${swatchDots ? `<div class="shop-swatches">${swatchDots}</div>` : ''}
+            </div>
+          </div>
+          <span class="shop-rarity-tag ${escapeHtml(item.rarity || 'common')}">${isEquipped ? 'ACTIVE' : escapeHtml(item.rarity || 'common')}</span>
+        </div>
+        <div class="shop-card-desc">${escapeHtml(item.desc)}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+
+      if (!owned) {
+        btn.className = 'shop-action-btn' + (canBuy ? ' can-buy' : '');
+        btn.disabled = !canBuy;
+        btn.textContent = `BUY • ✦ ${formatCredits(item.cost)}`;
+        btn.addEventListener('click', () => {
+          if (saveData.credits < item.cost) return;
+          saveData.credits -= item.cost;
+          saveData.shop.ownedCosmetics.push(item.id);
+          if (item.subType === 'trail') {
+            saveData.shop.equippedTrail = item.id;
+          } else if (item.subType === 'aura') {
+            saveData.shop.equippedAura = item.id;
+          } else if (item.subType === 'finish' && item.presetColors) {
+            updateSelectedShipCustom((next) => {
+              next.colors = { ...item.presetColors };
+            });
+          }
+          normalizeShopSave(saveData);
+          persistSave();
+          playShopBuySfx();
+          renderShop();
+          refreshCustomizerUI();
+          renderLeaderboard();
+        });
+      } else if (item.subType === 'trail') {
+        btn.className = 'shop-action-btn ' + (isEquipped ? 'equipped-btn' : 'equip-btn');
+        btn.textContent = isEquipped ? '✓ EQUIPPED TRAIL' : 'EQUIP TRAIL';
+        btn.addEventListener('click', () => {
+          saveData.shop.equippedTrail = item.id;
+          normalizeShopSave(saveData);
+          persistSave();
+          SFX.uiClick();
+          renderShop();
+          refreshCustomizerUI();
+        });
+      } else if (item.subType === 'wing') {
+        btn.className = 'shop-action-btn equipped-btn';
+        btn.textContent = '✓ Unlocked in Customizer! (Equip)';
+        btn.addEventListener('click', () => {
+          if (item.wingId) {
+            updateSelectedShipCustom((next) => {
+              next.wingStyle = item.wingId;
+            });
+          }
+          SFX.uiClick();
+          customizerOpen = true;
+          el.customizerPanel.classList.add('open');
+          el.customizeToggleBtn.classList.add('open');
+          el.customizeToggleBtn.textContent = '✓ DONE CUSTOMIZING';
+          switchMenuTab('hangar');
+        });
+      } else if (item.subType === 'finish') {
+        btn.className = 'shop-action-btn equip-btn';
+        btn.textContent = '✨ APPLY FINISH TO ACTIVE CRAFT';
+        btn.addEventListener('click', () => {
+          if (item.presetColors) {
+            updateSelectedShipCustom((next) => {
+              next.colors = { ...item.presetColors };
+            });
+          }
+          SFX.uiClick();
+          switchMenuTab('hangar');
+        });
+      } else if (item.subType === 'aura') {
+        btn.className = 'shop-action-btn ' + (isEquipped ? 'equipped-btn' : 'equip-btn');
+        btn.textContent = isEquipped ? '✓ SOVEREIGN AURA ACTIVE (HIDE)' : '👑 EQUIP SOVEREIGN AURA';
+        btn.addEventListener('click', () => {
+          saveData.shop.equippedAura = isEquipped ? null : item.id;
+          normalizeShopSave(saveData);
+          persistSave();
+          SFX.uiClick();
+          renderShop();
+          renderLeaderboard();
+        });
+      }
+
+      card.appendChild(btn);
+      row.appendChild(card);
+    });
+
+    el.shopGrid.appendChild(row);
+  });
+}
+
+function renderShopMythics() {
+  const row = document.createElement('div');
+  row.className = 'shop-cards-row';
+
+  SHOP_MYTHIC_SHIPS.forEach((item) => {
+    const shipSpec = SHIP_BY_ID.get(item.shipId);
+    const owned = saveData.unlockedShips.includes(item.shipId);
+    const canBuy = !owned && saveData.credits >= item.cost;
+
+    const card = document.createElement('div');
+    card.className = 'shop-card rarity-mythic' + (owned ? ' equipped' : '');
+    card.dataset.shopItem = item.id;
+
+    const head = document.createElement('div');
+    head.className = 'shop-mythic-head';
+
+    const prevBox = document.createElement('div');
+    prevBox.className = 'shop-mythic-preview';
+    if (shipSpec) {
+      prevBox.appendChild(createShipMiniCanvas(shipSpec, 64, 19));
+    }
+
+    const titleCol = document.createElement('div');
+    titleCol.className = 'shop-card-title-wrap';
+    titleCol.style.flex = '1';
+
+    const abInfo = shipSpec ? getShipAbilityBadgeInfo(shipSpec) : { text: '🔥 NITRO', cls: 'nitro' };
+    titleCol.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+        <div class="shop-card-name" style="font-size:15px;">${escapeHtml(item.icon)} ${escapeHtml(item.name)}</div>
+        <span class="shop-rarity-tag mythic">${owned ? 'OWNED' : 'MYTHIC'}</span>
+      </div>
+      <div class="shop-card-meta">${escapeHtml(shipSpec?.weaponName || item.subtitle)}</div>
+      <div style="margin-top:3px;"><span class="ship-ability-badge ${escapeHtml(abInfo.cls)}">${escapeHtml(abInfo.text)}</span></div>
+    `;
+
+    head.append(prevBox, titleCol);
+
+    const desc = document.createElement('div');
+    desc.className = 'shop-card-desc';
+    desc.textContent = item.desc;
+
+    card.append(head, desc);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+
+    if (owned) {
+      btn.className = 'shop-action-btn equipped-btn';
+      btn.textContent = saveData.selectedShip === item.shipId
+        ? '✓ EQUIPPED IN HANGAR'
+        : '✓ OWNED — EQUIP IN HANGAR';
+      btn.addEventListener('click', () => {
+        saveData.selectedShip = item.shipId;
+        persistSave();
+        SFX.uiClick();
+        switchMenuTab('hangar');
+      });
+    } else {
+      btn.className = 'shop-action-btn' + (canBuy ? ' can-buy' : '');
+      btn.disabled = !canBuy;
+      btn.textContent = `👑 UNLOCK CRAFT • ✦ ${formatCredits(item.cost)}`;
+      btn.addEventListener('click', () => {
+        if (saveData.credits < item.cost) return;
+        saveData.credits -= item.cost;
+        if (!saveData.unlockedShips.includes(item.shipId)) {
+          saveData.unlockedShips.push(item.shipId);
+        }
+        saveData.selectedShip = item.shipId;
+        persistSave();
+        playShopBuySfx();
+        renderShop();
+        renderHangar();
+      });
+    }
+
+    card.appendChild(btn);
+    row.appendChild(card);
+  });
+
+  el.shopGrid.appendChild(row);
+}
+
+function renderShop() {
+  updateShopHeaderBadges();
+  el.shopGrid.innerHTML = '';
+
+  if (activeShopCat === 'upgrades') renderShopUpgrades();
+  else if (activeShopCat === 'relics') renderShopRelics();
+  else if (activeShopCat === 'cosmetics') renderShopCosmetics();
+  else if (activeShopCat === 'mythics') renderShopMythics();
+}
+
+if (el.shopSubTabs) {
+  el.shopSubTabs.querySelectorAll('.shop-subtab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.shopCat;
+      if (!VALID_SHOP_CATS.has(cat)) return;
+      activeShopCat = cat;
+      SFX.uiClick();
+      renderShop();
+    });
+  });
+}
+
+/* =========================================================
+   10C. RECORDS & LEADERBOARD (WITH [SOVEREIGN] BADGE)
+   ========================================================= */
 function renderLeaderboard() {
   el.statBestScore.textContent = saveData.stats.bestScore.toLocaleString();
   el.statBestWave.textContent = saveData.stats.bestWave;
   el.statTotalKills.textContent = saveData.stats.totalKills.toLocaleString();
   el.statShips.textContent = `${saveData.unlockedShips.length} / ${SHIPS.length}`;
+
+  const currentSovereign = computeShopBonuses(saveData).sovereignAura;
+  const activePilotName = saveData.pilotName || 'ACE-01';
 
   el.lbList.innerHTML = '';
   if (!saveData.leaderboard.length) {
@@ -1152,12 +1991,14 @@ function renderLeaderboard() {
   }
 
   saveData.leaderboard.forEach((entry, idx) => {
+    const showSovereign = Boolean(entry.sovereign) || (currentSovereign && entry.pilot === activePilotName);
+    const sovBadge = showSovereign ? '<span class="lb-sovereign-tag">👑 [SOVEREIGN]</span>' : '';
     const row = document.createElement('div');
     row.className = 'lb-row';
     row.innerHTML = `
       <div class="lb-rank">#${idx + 1}</div>
       <div class="lb-main">
-        <div class="lb-pilot">${escapeHtml(entry.pilot)}</div>
+        <div class="lb-pilot">${escapeHtml(entry.pilot)}${sovBadge}</div>
         <div class="lb-sub">${escapeHtml(entry.shipName)} • Wave ${entry.wave} • Lv.${entry.level} • ${entry.kills} kills</div>
       </div>
       <div class="lb-score">${Number(entry.score || 0).toLocaleString()}</div>
@@ -1175,22 +2016,15 @@ el.pilotName.addEventListener('input', () => {
   persistSave();
 });
 
-document.querySelectorAll('.tab-btn').forEach((btn) => {
+menuTabBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-    document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
-    btn.classList.add('active');
-    const target = document.getElementById('tab-' + btn.dataset.tab);
-    if (target) target.classList.add('active');
     SFX.uiClick();
-    if (btn.dataset.tab === 'leaderboard') renderLeaderboard();
-    if (btn.dataset.tab === 'hangar' && customizerOpen) startPreviewLoop();
-    else stopPreviewLoop();
+    switchMenuTab(btn.dataset.tab);
   });
 });
 
 el.resetSaveBtn.addEventListener('click', () => {
-  if (confirm('Reset all local unlocked crafts, paint jobs, credits, and records?')) {
+  if (confirm('Reset all local unlocked crafts, shop upgrades, relics, paint jobs, credits, and records?')) {
     saveData = defaultSave();
     persistSave();
     el.pilotName.value = saveData.pilotName;
@@ -1201,6 +2035,7 @@ el.resetSaveBtn.addEventListener('click', () => {
     updateMuteIcons();
     syncPerformanceControls();
     renderHangar();
+    renderShop();
     renderLeaderboard();
   }
 });
@@ -1210,14 +2045,46 @@ function launchSortie() {
   SFX.uiClick();
   const ship = getActiveShip();
   const custom = getShipCustomization(saveData, ship.id);
+  const shopBonuses = computeShopBonuses(saveData);
 
   aiPerkMeta.clear();
+  lastRunPerksMap = {};
+  pauseBuildOpen = false;
+  el.pauseBuildToggleBtn.classList.remove('open');
+  el.pauseBuildToggleBtn.setAttribute('aria-expanded', 'false');
+  el.pauseBuildDrawer.classList.remove('open');
+  el.perkStrip.innerHTML = '';
+
   resetSelfDestructArm();
   lastSectorText = '';
   lastSectorBonusText = '';
   lastSectorBonusVisible = false;
+  lastReviveCount = -1;
+  lastAbilityLabel = '';
+  lastAbilitySub = '';
+  lastAbilityModeClass = '';
+  lastAbilityBurning = false;
+  lastAbilityCooling = false;
+  lastRingOffset = '';
+
+  // Initialize Nitro/Ability button immediately to match the launched craft
+  activeAbilityIsNitro = Boolean(ship.isNitro);
+  applyAbilityButtonState({
+    mode: ship.abilityMode || (ship.isNitro ? 'nitro' : 'dash'),
+    label: ship.abilityName || (ship.isNitro ? 'NITRO' : 'DASH'),
+    isNitro: Boolean(ship.isNitro),
+    active: false,
+    fuel: 100,
+    maxFuel: 100,
+    ready: true,
+    cd: 0,
+    maxCd: ship.dashCd || 2.8
+  });
+
   el.sectorText.textContent = 'SEC 0,0 • OBSIDIAN VOID';
   el.sectorBonus.style.display = 'none';
+  el.revivePill.style.display = shopBonuses.revives > 0 ? 'inline-flex' : 'none';
+  if (shopBonuses.revives > 0) el.reviveText.textContent = String(shopBonuses.revives);
 
   el.menuOverlay.classList.add('hidden');
   el.perkOverlay.classList.add('hidden');
@@ -1231,12 +2098,14 @@ function launchSortie() {
   engine.startRun(ship, custom, {
     quality: saveData.quality,
     showFps: saveData.showFps,
-    autoPickPerks: saveData.autoPickPerks
+    autoPickPerks: saveData.autoPickPerks,
+    shopBonuses
   });
 }
 
 function returnToMenu() {
   SFX.uiClick();
+  engine.setAbilityHeld?.(false);
   resetSelfDestructArm();
   engine.stopToMenu();
   el.hud.style.display = 'none';
@@ -1245,6 +2114,7 @@ function returnToMenu() {
   el.gameOverOverlay.classList.add('hidden');
   el.menuOverlay.classList.remove('hidden');
   renderHangar();
+  renderShop();
   renderLeaderboard();
   if (customizerOpen) startPreviewLoop();
 }
@@ -1278,6 +2148,7 @@ el.selfDestructBtn.addEventListener('click', () => {
 
 el.pauseBtn.addEventListener('click', () => {
   SFX.uiClick();
+  engine.setAbilityHeld?.(false);
   engine.pause();
 });
 
@@ -1291,16 +2162,66 @@ el.rerollBtn.addEventListener('click', () => {
   engine.rerollPerks();
 });
 
-// Zero-latency mobile Dash tap (prevent canvas joystick hijack)
+/* =========================================================
+   11B. HOLD-TO-NITRO & TAP-ABILITY BUTTON HANDLERS
+   ========================================================= */
+let dashPointerId = null;
+
+function releaseAbilityHold(e) {
+  if (e && dashPointerId !== null && e.pointerId !== undefined && e.pointerId !== dashPointerId) {
+    return;
+  }
+  dashPointerId = null;
+  engine.setAbilityHeld?.(false);
+}
+
 el.dashBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
-  engine.triggerDash();
+  SFX.unlockAudio();
+
+  if (activeAbilityIsNitro) {
+    dashPointerId = e.pointerId ?? null;
+    try {
+      if (e.pointerId !== undefined && el.dashBtn.setPointerCapture) {
+        el.dashBtn.setPointerCapture(e.pointerId);
+      }
+    } catch {
+      // Synthetic pointer events in tests may not support pointer capture
+    }
+    engine.setAbilityHeld?.(true);
+  } else {
+    engine.triggerDash();
+  }
 });
+
+el.dashBtn.addEventListener('pointerup', (e) => {
+  e.stopPropagation();
+  releaseAbilityHold(e);
+});
+
+el.dashBtn.addEventListener('pointercancel', (e) => {
+  releaseAbilityHold(e);
+});
+
+el.dashBtn.addEventListener('pointerleave', (e) => {
+  // Release on pointerleave if not pointer-captured (mouse drag-off or synthetic tests)
+  if (!el.dashBtn.hasPointerCapture || !el.dashBtn.hasPointerCapture(e.pointerId)) {
+    releaseAbilityHold(e);
+  }
+});
+
+el.dashBtn.addEventListener('lostpointercapture', () => {
+  releaseAbilityHold();
+});
+
+el.dashBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('blur', () => releaseAbilityHold());
 
 /* =========================================================
    12. BOOTSTRAP INITIAL UI
    ========================================================= */
 buildCustomizerStaticControls();
 renderHangar();
+renderShop();
 renderLeaderboard();

@@ -21,7 +21,7 @@
     <div class="hud-top">
       <div class="xp-wrap">
         <div id="xpFill" class="xp-fill"></div>
-        <div id="xpLabel" class="xp-label">LVL 1 • 0 / 55 XP</div>
+        <div id="xpLabel" class="xp-label">LVL 1 • 0 / 65 XP</div>
       </div>
 
       <div class="hud-row">
@@ -46,6 +46,7 @@
 
           <div class="pill pill-cyan">WAVE <span id="waveText">1</span></div>
           <div class="pill pill-gold">SCORE <span id="scoreText">0</span></div>
+          <div id="revivePill" class="pill pill-revive" style="display:none;">♥ ×<span id="reviveText">1</span></div>
           <div id="comboPill" class="pill pill-pink" style="display:none;">×<span id="comboText">1</span></div>
           <div id="buffPill" class="pill pill-buff" style="display:none;"></div>
           <div id="sectorPill" class="pill pill-sector">
@@ -68,33 +69,38 @@
         </div>
         <div class="boss-track"><div id="bossFill" class="boss-fill"></div></div>
       </div>
+
+      <!-- Wave / Boss / Tactical Banner in normal flex flow (ZERO overlap with HUD pills) -->
+      <div id="banner" class="banner" aria-live="polite"></div>
     </div>
 
     <div class="hud-bottom">
       <div id="perkStrip" class="perk-strip"></div>
-      <button id="dashBtn" class="dash-btn" aria-label="Overdrive Dash">
-        <span>DASH</span>
-        <span id="dashSub" class="dash-sub">READY</span>
+      <button id="dashBtn" class="dash-btn is-nitro" aria-label="Nitro / Active Ability">
+        <svg class="dash-ring" viewBox="0 0 80 80" aria-hidden="true">
+          <circle class="dash-ring-bg" cx="40" cy="40" r="36"></circle>
+          <circle id="dashRingFill" class="dash-ring-fill" cx="40" cy="40" r="36"></circle>
+        </svg>
+        <span id="dashLabel" class="dash-label">NITRO</span>
+        <span id="dashSub" class="dash-sub">100%</span>
       </button>
     </div>
   </div>
 
-  <!-- Wave / Boss / Tactical Banner -->
-  <div id="banner" class="banner">WAVE 1</div>
-
-  <!-- Main Menu / Hangar Overlay -->
+  <!-- Main Menu / Hangar / Shop Overlay -->
   <div id="menuOverlay" class="overlay">
     <div class="panel">
       <div class="logo-wrap">
-        <div class="logo-badge">v3 • Infinite Open-World AI Roguelike</div>
+        <div class="logo-badge">v4 • Unique Kits, Mega Shop &amp; Wild RNG</div>
         <h1 class="logo-title">NEON VANGUARD</h1>
-        <p class="logo-sub">Explore endless cosmic sectors, draft on-the-spot AI perks, fight fused super-ships &amp; customize 6 shaded crafts.</p>
+        <p class="logo-sub">Master 8 unique crafts with Hold-to-Nitro &amp; signature weapons, gear up in the Mega Shop &amp; brave wild RNG drafts.</p>
       </div>
 
       <div class="meta-bar">
         <div class="pilot-box">
           <span class="pilot-label">PILOT</span>
           <input id="pilotName" class="pilot-input" maxlength="16" value="ACE-01" aria-label="Pilot callsign" />
+          <span id="pilotSovereignBadge" class="sovereign-badge" style="display:none;">👑 SOVEREIGN</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <div class="credits-pill">✦ <span id="creditsDisplay">0</span></div>
@@ -103,9 +109,10 @@
       </div>
 
       <div class="tabs">
-        <button class="tab-btn active" data-tab="hangar">🚀 HANGAR</button>
-        <button class="tab-btn" data-tab="leaderboard">🏆 RECORDS</button>
-        <button class="tab-btn" data-tab="guide">⚙ GUIDE &amp; PERF</button>
+        <button class="tab-btn active" data-tab="hangar" type="button">🚀 HANGAR</button>
+        <button class="tab-btn" data-tab="shop" type="button">🛒 SHOP</button>
+        <button class="tab-btn" data-tab="leaderboard" type="button">🏆 RECORDS</button>
+        <button class="tab-btn" data-tab="guide" type="button">⚙ GUIDE</button>
       </div>
 
       <!-- HANGAR + CRAFT CUSTOMIZER -->
@@ -128,13 +135,16 @@
             <div class="customizer-stage-meta">
               <div id="customizerCraftTitle" class="customizer-craft-title">Star Dart</div>
               <div id="customizerWingDesc" class="customizer-wing-desc">Balanced twin swept fighter wings with winglets</div>
-              <button id="resetCustomBtn" class="btn-reset-custom" type="button">↺ Reset Default</button>
+              <div class="customizer-meta-actions">
+                <button id="customizerTrailBtn" class="trail-indicator-btn" type="button">✨ Trail: Plasma Blue</button>
+                <button id="resetCustomBtn" class="btn-reset-custom" type="button">↺ Reset</button>
+              </div>
             </div>
           </div>
 
           <div class="customizer-section">
             <div class="customizer-label">
-              <span>WING STYLE</span>
+              <span>WING STYLE (6 BASE + 3 EXOTIC)</span>
               <span id="activeWingName" style="color:#e2e8f0;">Swept Ace</span>
             </div>
             <div id="wingStyleGrid" class="wing-grid"></div>
@@ -162,11 +172,34 @@
 
           <div class="customizer-section">
             <div class="customizer-label">
-              <span>QUICK PAINT PRESETS</span>
+              <span>PAINT PRESETS &amp; EXOTIC FINISHES</span>
             </div>
             <div id="paintPresetGrid" class="preset-grid"></div>
           </div>
         </div>
+      </div>
+
+      <!-- 4-CATEGORY MEGA SHOP -->
+      <div id="tab-shop" class="tab-pane">
+        <div class="shop-banner">
+          <div class="shop-banner-left">
+            <span class="shop-banner-kicker">VANGUARD ARMORY</span>
+            <div class="shop-balance">✦ <span id="shopCreditsDisplay">0</span></div>
+          </div>
+          <div class="shop-banner-badges">
+            <span id="shopRelicBadge" class="shop-mini-pill">🔮 Relics 0/2</span>
+            <span id="shopTrailBadge" class="shop-mini-pill">✨ Plasma Blue</span>
+          </div>
+        </div>
+
+        <div id="shopSubTabs" class="shop-subtabs" role="tablist" aria-label="Shop Categories">
+          <button type="button" class="shop-subtab active" data-shop-cat="upgrades">⚡ Upgrades</button>
+          <button type="button" class="shop-subtab" data-shop-cat="relics">🔮 Relics (<span id="shopRelicTabCount">0/2</span>)</button>
+          <button type="button" class="shop-subtab" data-shop-cat="cosmetics">🎨 Trails &amp; Style</button>
+          <button type="button" class="shop-subtab" data-shop-cat="mythics">👑 Mythic Vault</button>
+        </div>
+
+        <div id="shopGrid" class="shop-grid"></div>
       </div>
 
       <!-- RECORDS & LEADERBOARD -->
@@ -186,7 +219,7 @@
           </div>
           <div class="stat-card">
             <div class="stat-card-label">Fleet Unlocked</div>
-            <div id="statShips" class="stat-card-val">1 / 6</div>
+            <div id="statShips" class="stat-card-val">1 / 8</div>
           </div>
         </div>
         <div id="lbList" class="lb-list"></div>
@@ -213,34 +246,35 @@
         </div>
 
         <div class="stat-card guide-block">
-          <div class="guide-heading" style="color:#38bdf8;">OPEN-WORLD SECTORS &amp; SUPPLY VAULTS</div>
-          <div>• <strong>Touch &amp; Drag</strong> anywhere (or <strong>WASD / Arrows</strong>) to fly endlessly in 360° with no walls. Tap <strong>DASH</strong> (<strong>Space</strong>) for an invulnerable boost.</div>
-          <div>• Cross <strong>5 Cosmic Biomes</strong>, shatter asteroids, and capture glowing <strong>Derelict Supply Vaults</strong> for bonus credits &amp; tactical orbs. Deeper sectors boost your <strong>Credit Multiplier</strong> up to <strong>×2.2 ✦</strong>.</div>
+          <div class="guide-heading" style="color:#38bdf8;">UNIQUE CRAFT KITS &amp; HOLD-TO-NITRO</div>
+          <div>• <strong>Touch &amp; Drag</strong> anywhere (or <strong>WASD / Arrows</strong>) to fly endlessly in 360° across cosmic sectors.</div>
+          <div>• <strong>Hold-to-Nitro Crafts</strong> (<em>Star Dart, Aero Viper, Phantom X, Solaris Apex, Chronos Sovereign</em>): <strong>Hold</strong> the bottom-right button (or <strong>Space / Shift</strong>) to afterburn continuously; <strong>release</strong> to refill fuel immediately!</div>
+          <div>• <strong>Tactical Ability Crafts</strong> (<em>Saucer X-9 WARP, Sky Fortress PULSE, Astral Dreadnought SURGE</em>): <strong>Tap</strong> for instant phase blink, bullet-clearing EMP, or 360° Nova barrage.</div>
 
-          <div class="guide-heading" style="color:#c084fc;">AI-SYNTHESIZED PERKS &amp; EVOLVING ENEMIES</div>
-          <div>• Every level-up &amp; reroll synthesizes a unique offline <strong>✦ AI SYNTH</strong> or high-risk <strong>✦ AI MUTATION</strong> perk tailored to your build alongside 26 perks &amp; <strong>⚠ OVERCLOCK</strong> mods.</div>
-          <div>• Every 2 waves, <strong>AI-Evolved Enemies</strong> adapt to your playstyle with mutations (Blink, Mortar, Shields, Splits). Keep moving to avoid orbital artillery!</div>
+          <div class="guide-heading" style="color:#fde047;">MEGA SHOP, RELICS &amp; MYTHIC VAULT</div>
+          <div>• Invest Credits in the <strong>🛒 SHOP</strong> across <strong>8 permanent Core Upgrades</strong> (including <strong>Second Wind Revives</strong>), <strong>6 equippable Combat Relics</strong> (up to 2 active), <strong>Thruster Trails, Exotic Wings &amp; Finishes</strong>, and ultra-rare <strong>Mythic Crafts</strong>.</div>
 
-          <div class="guide-heading" style="color:#fde047;">ENEMY SWARM FUSION &amp; BOSSES</div>
-          <div>• From Wave 2, nearby hostiles tether and merge into composite <strong>Fused Super-Ships</strong> — break their link early or down them for huge payouts. Multi-phase Bosses arrive every 3 waves.</div>
+          <div class="guide-heading" style="color:#c084fc;">WILD RNG DRAFTS &amp; BALANCED ENDGAME</div>
+          <div>• Level-ups now roll wild draft events: <strong>Standard Tactical</strong>, <strong>✦ AI Anomaly</strong>, <strong>👑 All-Epic Jackpot</strong>, <strong>⚠ Corrupted Overclock</strong>, <strong>✦ Full AI Synthesis Surge</strong>, and <strong>⚡ Chaos Wildcard</strong>!</div>
+          <div>• View your full stacked perk loadout anytime inside <strong>Pause → 📋 Active Build</strong> while keeping the live HUD clean.</div>
 
-          <div class="guide-heading" style="color:#fb923c;">PAUSE SELF-DESTRUCT &amp; BANKING</div>
-          <div>• Need to finish a long run? Open <strong>Pause</strong> and 2-tap <strong>💥 SELF-DESTRUCT &amp; BANK</strong> to detonate your ship and keep <strong>all</strong> earned credits, score, unlocks &amp; leaderboard records.</div>
+          <div class="guide-heading" style="color:#fb923c;">OPEN WORLD, SWARM FUSION &amp; BANKING</div>
+          <div>• Deeper sectors boost your <strong>Credit Multiplier</strong> up to <strong>×2.2 ✦</strong>; bosses enforce per-hit damage caps &amp; shield-breaker bolts for intense duels. Open <strong>Pause</strong> and 2-tap <strong>💥 SELF-DESTRUCT &amp; BANK</strong> anytime to cash out safely.</div>
         </div>
       </div>
 
       <button id="launchBtn" class="btn-primary" type="button">LAUNCH SORTIE</button>
       <div class="controls-tip">
-        <strong>Mobile:</strong> Drag anywhere to fly • Tap DASH &nbsp;|&nbsp; <strong>Desktop:</strong> WASD / Arrows + Space • 1/2/3 Perks
+        <strong>Mobile:</strong> Drag to fly • Hold NITRO / Tap Ability &nbsp;|&nbsp; <strong>Desktop:</strong> WASD + Hold/Tap Space • 1/2/3 Perks
       </div>
     </div>
   </div>
 
   <!-- Level Up Perk Draft Overlay -->
   <div id="perkOverlay" class="overlay hidden">
-    <div class="panel" style="max-width:500px;">
+    <div id="perkModalPanel" class="panel perk-panel draft-standard" style="max-width:500px;">
       <div class="perk-modal-head">
-        <div class="logo-badge" style="margin-bottom:6px;">SYSTEM UPGRADE READY</div>
+        <div id="draftBadge" class="logo-badge draft-badge" style="margin-bottom:6px;">TACTICAL UPGRADE DRAFT</div>
         <h2 id="levelUpTitle" class="perk-modal-title">LEVEL 2 REACHED!</h2>
         <p class="perk-modal-sub">Choose 1 upgrade (or press 1 / 2 / 3) to enhance your craft</p>
       </div>
@@ -251,9 +285,20 @@
 
   <!-- Pause Overlay -->
   <div id="pauseOverlay" class="overlay hidden">
-    <div class="panel" style="max-width:400px;text-align:center;">
+    <div class="panel" style="max-width:420px;text-align:center;">
       <h2 class="logo-title" style="font-size:24px;">SORTIE PAUSED</h2>
       <div id="pauseSummary" class="controls-tip"></div>
+
+      <!-- Collapsible Active Build Inspector -->
+      <div class="pause-build-wrap">
+        <button id="pauseBuildToggleBtn" class="btn-build-toggle" type="button" aria-expanded="false">
+          <span id="pauseBuildTitle">📋 Active Build (0 Perks)</span>
+          <span id="pauseBuildChevron" class="build-chevron">▾</span>
+        </button>
+        <div id="pauseBuildDrawer" class="pause-build-drawer">
+          <div id="pauseBuildList" class="pause-build-list"></div>
+        </div>
+      </div>
 
       <div class="settings-card">
         <div class="settings-title">GRAPHICS &amp; PERFORMANCE</div>
